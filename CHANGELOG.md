@@ -6,8 +6,16 @@ All notable changes to BFAST are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.2]
+
 ### Added
 
+- Documentation: a new **Example project** page (Getting started) introduces
+  [Quick Quiz](https://github.com/HanhThong/bfast-demo-quiz), a small app with every BFAST
+  feature already set up. It has screenshots of the app and explains how each part is wired
+  to BFAST: the tickets and design documents, a custom agent, the compose stack and its port
+  variables, Playwright and API tests with their videos and traces, the SonarQube scan,
+  Implement and the MCP server. The last section shows how to clone the project and try it.
 - MCP server: four new tools for editing tickets. `update_ticket_description` replaces a
   ticket's description (with `baseUpdatedAt` to refuse overwriting a change made since),
   `set_ticket_assignee` sets or clears the assignee, and `change_ticket_type` turns an epic
@@ -23,6 +31,9 @@ All notable changes to BFAST are recorded here. The format follows
   keep the bar on screen), and pauses while the VS Code window is in the background.
 - The Code Quality section no longer flashes its loading bar every twenty seconds, for the
   same reason and with the same fix.
+- The documentation site's icon now shows in Google search results. The site offered only
+  an SVG icon, and `/favicon.ico` answered 404. It now also has PNG icons (48, 96 and 192 px),
+  an Apple touch icon and a `favicon.ico`.
 
 ## [0.1.1]
 
