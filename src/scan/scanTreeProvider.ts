@@ -2,9 +2,16 @@
 // failure before you have one.
 //
 // Modeled on `EnvironmentTreeProvider`: `setConfigured` empties the tree so the
-// `viewsWelcome` entries can render, `refresh()` drops nothing but fires the
-// event (every read is already disk-derived via `ScanServerStore.get()`), and no
-// `TreeItem.id` is set — the house rule.
+// `viewsWelcome` entries can render, and no `TreeItem.id` is set — the house rule.
+//
+// The same two ways to bring the rows up to date. `refresh()` is a gesture's:
+// it drops the server row it showed and reads afresh, and VS Code draws its
+// progress bar meanwhile. `poll()` is the timer's: it reads in the background
+// and repaints **only when the row changed**. `ScanServerStore.get()` reads the
+// state file and probes the server's health over HTTP — seconds when Docker
+// Desktop has been idle — so a timer that refreshed flashed the progress bar
+// every tick. The run rows need no caching: they are in memory, and recording
+// one fires the store's `onDidChange`, which is a refresh.
 //
 // The credential row earns its place: "the scan failed and nobody can tell why"
 // is this feature's number-one failure mode, and `Token: not set` in the tree is
@@ -61,6 +68,13 @@ export class ScanTreeProvider implements vscode.TreeDataProvider<ScanTreeNode> {
 	/** Same mechanism as the other two sections: empty while unconfigured. */
 	private configured = false;
 
+	/** The server row as last read; served as it is until a refresh drops it or a poll finds it changed. */
+	private shown: ScanTreeNode[] | undefined;
+	/** Moves on every `refresh()`, so a read that started before it never lands after it. */
+	private generation = 0;
+	/** One poll at a time: a tick that lands while the last read is still running is dropped. */
+	private polling = false;
+
 	constructor(private readonly deps: ScanTreeDeps) {}
 
 	async getChildren(node?: ScanTreeNode): Promise<ScanTreeNode[]> {
@@ -70,8 +84,44 @@ export class ScanTreeProvider implements vscode.TreeDataProvider<ScanTreeNode> {
 		if (!this.configured) {
 			return [];
 		}
-		const server = await this.deps.servers.get();
-		return [{ kind: 'server', server, toolLabel: this.deps.toolLabel() }];
+		if (this.shown) {
+			return this.shown;
+		}
+		const generation = this.generation;
+		const roots = await this.readRoots();
+		if (generation === this.generation) {
+			this.shown = roots;
+		}
+		return roots;
+	}
+
+	/**
+	 * The timer's read: in the background, and a repaint only when the server
+	 * row differs from what is on screen. Never throws — a failed read leaves
+	 * the rows as they were for the next tick to try again.
+	 */
+	async poll(): Promise<void> {
+		if (this.polling || !this.configured) {
+			return;
+		}
+		this.polling = true;
+		const generation = this.generation;
+		try {
+			const roots = await this.readRoots();
+			// A gesture refreshed meanwhile: its read is the newer one.
+			if (generation !== this.generation || !this.configured) {
+				return;
+			}
+			if (this.shown && JSON.stringify(this.shown) === JSON.stringify(roots)) {
+				return;
+			}
+			this.shown = roots;
+			this.onDidChangeTreeDataEmitter.fire();
+		} catch {
+			// The next tick, or the next gesture, reads again.
+		} finally {
+			this.polling = false;
+		}
 	}
 
 	getTreeItem(node: ScanTreeNode): vscode.TreeItem {
@@ -92,15 +142,28 @@ export class ScanTreeProvider implements vscode.TreeDataProvider<ScanTreeNode> {
 			return;
 		}
 		this.configured = configured;
+		this.drop();
 		this.onDidChangeTreeDataEmitter.fire();
 	}
 
+	/** Drops what is shown and reads it afresh — for a gesture, never for the timer (see `poll`). */
 	refresh(): void {
+		this.drop();
 		this.onDidChangeTreeDataEmitter.fire();
 	}
 
 	dispose(): void {
 		this.onDidChangeTreeDataEmitter.dispose();
+	}
+
+	private drop(): void {
+		this.shown = undefined;
+		this.generation++;
+	}
+
+	private async readRoots(): Promise<ScanTreeNode[]> {
+		const server = await this.deps.servers.get();
+		return [{ kind: 'server', server, toolLabel: this.deps.toolLabel() }];
 	}
 
 	private childrenOf(server: ScanServerHandle): ScanTreeNode[] {

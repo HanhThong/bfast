@@ -103,6 +103,23 @@ its work and stops — an install or a migration — is listed with a plain outl
 environment still shows `running`. Only a non-zero exit, a dead container or one stuck
 restarting turns it into `error`.
 
+If the container only needs a fresh start — it lost a connection, or a dependency came up
+after it — right-click it → **Restart Container**. If you changed its compose file or image,
+use **Start Environment** instead: a restart does not rebuild.
+
+### "No container … in environment …" when restarting
+
+The container named is not part of that environment's stack any more — a Start recreated
+it, or Stop removed it. Refresh the Environments section, or over MCP call `list_containers`,
+and use a name from that list. "The service … has N containers" means the service is scaled:
+name one container (`web-1`) rather than the service. Nothing was restarted, so the
+environment keeps the status it had.
+
+### "A restart of … is already queued"
+
+That container's restart has not finished yet — it may be waiting behind a Start. Wait for
+the environment to leave `restarting`, then restart it again if it still needs it.
+
 ### An environment shows `unknown`
 
 Docker cannot be queried. Start Docker.

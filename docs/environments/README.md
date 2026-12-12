@@ -163,7 +163,7 @@ handed to the default browser by establishing the tunnel itself.
 |---|---|
 | `stopped` | The environment exists; the stack is not running |
 | `running` | Every service in the stack is up |
-| `creating` / `starting` / `stopping` / `deleting` | An operation is in flight (spinner); the output channel shows its progress |
+| `creating` / `starting` / `stopping` / `restarting` / `deleting` | An operation is in flight (spinner); the output channel shows its progress. `restarting` is one container of the stack being restarted |
 | `error` | The last operation failed, or only part of the stack is running — the detail says which |
 | `unknown` | The backend cannot be queried (e.g. Docker is not running) |
 
@@ -182,8 +182,12 @@ Actions, by right-click or the inline buttons:
   `http://localhost:<port>`, in an editor tab or in the system's default browser. The
   row's click and its globe button are the VS Code route, as they always were.
 - **Open Container Log** — on a container row (its click and its inline button do the
-  same): that container's log in an editor tab, following live. Read-only; see
+  same): that container's log in an editor tab, following live. See
   [container-logs.md](container-logs.md).
+- **Restart Container** — on a container row (right-click, or its ↻ inline button): that
+  one container restarted in place, queued like Start and Stop; an open log tab on it
+  follows it back up. Not a rebuild — Start is. See
+  [container-logs.md §Restarting a container](container-logs.md#restarting-a-container).
 - **Reveal in File Explorer** — the worktree folder
 - **Delete** — from any settled state, confirmation first; removes stack + volumes +
   worktree, keeps the branch

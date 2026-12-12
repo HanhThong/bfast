@@ -140,6 +140,29 @@ environment. A container that exited with code 0 is a one-shot job that finished
 migration) and does not put the environment in `error`. `environments.logTail` sets how many lines of history the tab starts with
 (default 1000).
 
+### Restart a container
+
+Right-click a container row → **Restart Container**, or press its ↻ button. BFAST runs
+`docker restart` on that one container: the process inside is stopped and started again, and
+a container that had exited is started. The rest of the stack is left alone.
+
+- The environment shows `restarting` while it happens, and a notification lets you cancel.
+  Cancelling drops that restart only — never a Start or Stop it is waiting behind.
+- If the container's log tab is open, it keeps following: you see
+  `— The log stream ended: the container was restarted.`, then `— Following again…`, and
+  everything the container prints from the moment it started again, startup included.
+- If a Start or Stop is already running on that environment, the restart waits for it. If a
+  Stop took the stack down first, there is nothing left to restart: the restart is refused and
+  the environment stays `stopped`.
+- Pressing ↻ again while that container's restart is still queued or running is refused
+  ("already queued") rather than restarting it twice.
+
+:::note[Restart is not a rebuild]
+A restart keeps the container exactly as it was created. To pick up a changed compose file,
+a changed image or a changed `Dockerfile`, use **Start Environment**, which rebuilds and
+recreates the whole stack.
+:::
+
 ### 7. Work on the ticket
 
 Right-click the environment → **Open in New Window**. The worktree opens as its own VS Code
@@ -168,7 +191,7 @@ Master Environment** buttons:
 |---|---|
 | `stopped` | The environment exists; the stack is not running |
 | `running` | Every service is up |
-| `creating`, `starting`, `stopping`, `deleting` | An operation is in flight |
+| `creating`, `starting`, `stopping`, `restarting`, `deleting` | An operation is in flight. `restarting` means one of its containers is being restarted |
 | `error` | The last operation failed, or only part of the stack is running |
 | `unknown` | Docker cannot be queried |
 

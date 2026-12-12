@@ -339,6 +339,41 @@ export class FileTicketStore implements WritableTicketStore {
 		});
 	}
 
+	/** See `TicketWriter.setAssignee`. Through `touch`, like a status change. */
+	async setAssignee(
+		id: string,
+		assignee: string | undefined,
+		note?: StatusChangeNote
+	): Promise<TicketDetail> {
+		return this.write(async () => {
+			const ticket = await this.require(id);
+			const next = assignee?.trim() || undefined;
+			if (next !== undefined && /[\r\n]/.test(next)) {
+				throw new Error('An assignee is one line: a name, with no line break.');
+			}
+			const metadata = await this.readMetadata(ticket);
+			const from = metadata.assignee;
+			if (from === next) {
+				return this.readDetail(ticket, metadata);
+			}
+			if (next === undefined) {
+				delete metadata.assignee;
+			} else {
+				metadata.assignee = next;
+			}
+			await this.touch(ticket, metadata, {
+				action: 'changed',
+				field: 'assignee',
+				...(from !== undefined ? { from } : {}),
+				...(next !== undefined ? { to: next } : {}),
+				...(note?.comment ? { comment: note.comment } : {})
+			});
+			const { assignee: _dropped, ...rest } = ticket.summary;
+			ticket.summary = next === undefined ? rest : { ...rest, assignee: next };
+			return this.readDetail(ticket, metadata);
+		});
+	}
+
 	/**
 	 * One history entry, no metadata write — see `TicketWriter.recordNote`.
 	 *

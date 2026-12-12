@@ -96,6 +96,14 @@ const MASTER_PROJECT = 'bfast-master-worktrees';
 
 const settleTick = () => new Promise((resolve) => setTimeout(resolve, 10));
 
+/** Waits, a tick at a time, until `condition` holds — for a queued step reached through several awaits. */
+async function until(condition: () => boolean, ticks = 100): Promise<void> {
+	for (let tick = 0; tick < ticks && !condition(); tick++) {
+		await settleTick();
+	}
+	assert.ok(condition(), 'the condition never held');
+}
+
 async function reset(): Promise<void> {
 	await rm(SCRATCH, { recursive: true, force: true });
 	await mkdir(REPO, { recursive: true });
@@ -926,5 +934,220 @@ suite('BFAST environment container reads', () => {
 
 		provider.hanging[0].resolveNow();
 		await started;
+	});
+});
+
+/**
+ * Restarting one container is a **write**, unlike listing them: it goes through
+ * the per-environment queue so it can never land in the middle of a Stop, and
+ * it names its container afresh inside that queue. docs/environments/
+ * container-logs.md §Restarting a container is the spec.
+ */
+suite('BFAST environment container restart', () => {
+	setup(reset);
+	suiteTeardown(() => rm(SCRATCH, { recursive: true, force: true }));
+
+	const running = (service: string, replica = 1) => ({
+		id: `id-${service}-${replica}`,
+		name: `bfast-st-1-${service}-${replica}`,
+		service,
+		state: 'running' as const,
+		status: 'Up 3 minutes'
+	});
+
+	test('a container is named by its service, its short name or its full name, and restarted', async () => {
+		const { store, provider } = makeStore({
+			containers: { 'ST-1': [running('api'), running('web')] }
+		});
+		await store.create('ST-1');
+
+		assert.strictEqual((await store.restartContainer('ST-1', 'web')).id, 'id-web-1');
+		assert.strictEqual((await store.restartContainer('ST-1', 'api-1')).id, 'id-api-1');
+		assert.strictEqual((await store.restartContainer('ST-1', 'bfast-st-1-web-1')).id, 'id-web-1');
+		assert.deepStrictEqual(
+			provider.operations.map((operation) => [operation.kind, operation.container?.name]),
+			[
+				['restart', 'bfast-st-1-web-1'],
+				['restart', 'bfast-st-1-api-1'],
+				['restart', 'bfast-st-1-web-1']
+			]
+		);
+	});
+
+	test('a name that matches nothing, or a scaled service, is refused without restarting anything', async () => {
+		const { store, provider } = makeStore({
+			containers: { 'ST-1': [running('web', 1), running('web', 2)], 'ST-2': [] }
+		});
+		await store.create('ST-1');
+		await store.create('ST-2');
+
+		await assert.rejects(
+			store.restartContainer('ST-1', 'web'),
+			(error: unknown) =>
+				error instanceof EnvironmentError &&
+				error.code === 'not-found' &&
+				/has 2 containers in environment ST-1: web-1, web-2/.test(error.message)
+		);
+		await assert.rejects(
+			store.restartContainer('ST-1', 'worker'),
+			/No container “worker” in environment ST-1\. Its containers are: web-1, web-2\./
+		);
+		await assert.rejects(
+			store.restartContainer('ST-2', 'web'),
+			/Environment ST-2 has no containers — its stack is not running\./
+		);
+		assert.strictEqual(provider.operations.length, 0);
+
+		// One replica named outright is fine.
+		await store.restartContainer('ST-1', 'web-2');
+		assert.deepStrictEqual(provider.operations.map((operation) => operation.container?.name), [
+			'bfast-st-1-web-2'
+		]);
+	});
+
+	test('a restart queues behind a running start, and shows as restarting while it runs', async () => {
+		const { store, provider } = makeStore({ hangFrom: 0, containers: { 'ST-1': [running('web')] } });
+		await store.create('ST-1');
+
+		const started = store.start('ST-1');
+		const restarted = store.restartContainer('ST-1', 'web');
+		await settleTick();
+		assert.deepStrictEqual(provider.operations.map((operation) => operation.kind), ['start']);
+
+		provider.hanging[0].resolveNow();
+		await started;
+		await settleTick();
+		assert.deepStrictEqual(provider.operations.map((operation) => operation.kind), ['start', 'restart']);
+		assert.strictEqual((await store.find('ST-1'))?.status, 'restarting');
+
+		provider.hanging[1].resolveNow();
+		await restarted;
+		assert.strictEqual((await store.find('ST-1'))?.status, 'stopped');
+	});
+
+	test('a restart queued behind a stop finds nothing to restart, and leaves the environment stopped, not error', async () => {
+		const { store, provider } = makeStore({ hangFrom: 0, containers: { 'ST-1': [running('web')] } });
+		await store.create('ST-1');
+
+		const stopped = store.stop('ST-1');
+		const restarted = store.restartContainer('ST-1', 'web');
+		restarted.catch(() => undefined);
+		await settleTick();
+
+		provider.hanging[0].resolveNow();
+		await stopped;
+		await assert.rejects(
+			restarted,
+			(error: unknown) =>
+				error instanceof EnvironmentError &&
+				error.code === 'not-found' &&
+				/has no containers/.test(error.message)
+		);
+		// `compose down` removed the containers: nothing was restarted, and a
+		// refusal that ran nothing says nothing about the stack.
+		assert.deepStrictEqual(provider.operations.map((operation) => operation.kind), ['stop']);
+		const handle = await store.find('ST-1');
+		assert.strictEqual(handle?.status, 'stopped');
+		assert.strictEqual(handle?.statusDetail, undefined);
+	});
+
+	test('cancelling a queued restart cancels the restart alone, not the start it waits behind', async () => {
+		const { store, provider } = makeStore({ hangFrom: 0, containers: { 'ST-1': [running('web')] } });
+		await store.create('ST-1');
+
+		const started = store.start('ST-1');
+		const cancellation = new AbortController();
+		const restarted = store.restartContainer('ST-1', 'web', cancellation.signal);
+		restarted.catch(() => undefined);
+		await settleTick();
+
+		// The restart answers at once, while the start it waits behind runs on.
+		cancellation.abort();
+		await assert.rejects(restarted, (error: unknown) => error instanceof EnvironmentCancelledError);
+		assert.strictEqual(provider.cancelled, 0, 'the running start was not cancelled');
+
+		provider.hanging[0].resolveNow();
+		await started;
+		await settleTick();
+		assert.deepStrictEqual(provider.operations.map((operation) => operation.kind), ['start']);
+		// Dropped before its turn, the restart ran nothing and records nothing.
+		const handle = await store.find('ST-1');
+		assert.strictEqual(handle?.status, 'stopped');
+		assert.strictEqual(handle?.statusDetail, undefined);
+	});
+
+	test('a second restart of a container already queued is refused, not queued again', async () => {
+		const { store, provider } = makeStore({ hangFrom: 0, containers: { 'ST-1': [running('web')] } });
+		await store.create('ST-1');
+
+		const started = store.start('ST-1');
+		const first = store.restartContainer('ST-1', 'bfast-st-1-web-1');
+		assert.strictEqual(store.isRestartPending('ST-1', 'bfast-st-1-web-1'), true);
+		await assert.rejects(
+			store.restartContainer('ST-1', 'bfast-st-1-web-1'),
+			(error: unknown) => error instanceof EnvironmentError && error.code === 'busy'
+		);
+
+		await until(() => provider.hanging.length === 1);
+		provider.hanging[0].resolveNow();
+		await started;
+		await until(() => provider.hanging.length === 2);
+		provider.hanging[1].resolveNow();
+		await first;
+		assert.strictEqual(store.isRestartPending('ST-1', 'bfast-st-1-web-1'), false);
+		assert.deepStrictEqual(provider.operations.map((operation) => operation.kind), ['start', 'restart']);
+	});
+
+	test('a restart is announced as it begins and as it ends, with the engine’s start time; a failed one ends as failed', async () => {
+		const { store } = makeStore({
+			failAt: [1],
+			containers: { 'ST-1': [running('web')] },
+			startedAt: { 'id-web-1': '2026-12-06T10:00:01.123456789Z' }
+		});
+		await store.create('ST-1');
+
+		const announced: string[] = [];
+		const unsubscribe = store.onDidRestartContainer((event) =>
+			announced.push(`${event.phase} ${event.container.name}${event.phase === 'end' ? ` ${event.since}` : ''}`)
+		);
+
+		await store.restartContainer('ST-1', 'web');
+		assert.deepStrictEqual(announced, [
+			'begin bfast-st-1-web-1',
+			'end bfast-st-1-web-1 2026-12-06T10:00:01.123456789Z'
+		]);
+
+		await assert.rejects(store.restartContainer('ST-1', 'web'));
+		assert.deepStrictEqual(announced.slice(2), ['begin bfast-st-1-web-1', 'failed bfast-st-1-web-1']);
+		const failed = await store.find('ST-1');
+		assert.strictEqual(failed?.status, 'error');
+		assert.strictEqual(failed?.statusDetail, 'restart failed');
+
+		unsubscribe();
+	});
+
+	test('without the engine’s start time, the restart’s own moment is the since', async () => {
+		const { store } = makeStore({ containers: { 'ST-1': [running('web')] } });
+		await store.create('ST-1');
+
+		const since: string[] = [];
+		store.onDidRestartContainer((event) => {
+			if (event.phase === 'end') {
+				since.push(event.since);
+			}
+		});
+		const before = Date.now();
+		await store.restartContainer('ST-1', 'web');
+		const at = Date.parse(since[0]);
+		assert.ok(at >= before && at <= Date.now(), 'since is the moment the restart was sent');
+	});
+
+	test('a follow can start from a moment rather than a tail', async () => {
+		const { store, provider } = makeStore();
+		const environment = await store.create('ST-1');
+
+		store.logs(environment, running('web'));
+		store.logs(environment, running('web'), undefined, '2026-12-01T10:00:00.000Z');
+		assert.deepStrictEqual(provider.logSince, [undefined, '2026-12-01T10:00:00.000Z']);
 	});
 });

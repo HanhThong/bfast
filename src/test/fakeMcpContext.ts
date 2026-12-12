@@ -9,6 +9,7 @@
 import type { TicketStatus, TicketSummary, TicketType } from '../data/types';
 import type {
 	McpActionReport,
+	McpContainerInfo,
 	McpDesignDocument,
 	McpDesignStyle,
 	McpDesignSummary,
@@ -27,6 +28,8 @@ export class FakeMcpContext implements McpToolContext {
 	/** Ticket ids `getTicket` knows about; anything else answers `undefined`. */
 	tickets = new Map<string, TicketSummary>();
 	environments: McpEnvironmentInfo[] = [];
+	/** What `listContainers` answers, per environment id. */
+	containers = new Map<string, McpContainerInfo[]>();
 	/** Set to make the next call of that tool throw — a store refusing a write. */
 	failWith: Map<string, Error> = new Map();
 	/** What `runTests` / `runScan` report. Defaults to "started". */
@@ -62,6 +65,38 @@ export class FakeMcpContext implements McpToolContext {
 	async renameTicket(id: string, title: string): Promise<TicketSummary> {
 		this.record('rename_ticket', { id, title });
 		return { id, key: id, type: 'story', title, status: 'todo' };
+	}
+
+	async updateDescription(request: {
+		id: string;
+		description: string;
+		baseUpdatedAt?: string;
+	}): Promise<unknown> {
+		this.record('update_ticket_description', request);
+		return { id: request.id, description: request.description };
+	}
+
+	async setAssignee(id: string, assignee: string | undefined): Promise<TicketSummary> {
+		this.record('set_ticket_assignee', { id, assignee });
+		return {
+			id,
+			key: id,
+			type: 'story',
+			title: 'Something',
+			status: 'todo',
+			...(assignee === undefined ? {} : { assignee })
+		};
+	}
+
+	async changeType(id: string, type: 'epic' | 'story'): Promise<TicketSummary> {
+		this.record('change_ticket_type', { id, type });
+		const newId = `${type === 'epic' ? 'EP' : 'ST'}-${id.slice(id.indexOf('-') + 1)}`;
+		return { id: newId, key: newId, type, title: 'Something', status: 'todo' };
+	}
+
+	async deleteTicket(id: string): Promise<{ deleted: string[] }> {
+		this.record('delete_ticket', { id });
+		return { deleted: [id] };
 	}
 
 	async linkTickets(id: string, relation: string, targetId: string): Promise<unknown> {
@@ -149,6 +184,16 @@ export class FakeMcpContext implements McpToolContext {
 
 	async stopEnvironment(id: string): Promise<McpActionReport> {
 		this.record('stop_environment', { id });
+		return this.report;
+	}
+
+	async listContainers(id: string): Promise<McpContainerInfo[]> {
+		this.record('list_containers', { id });
+		return this.containers.get(id) ?? [];
+	}
+
+	async restartContainer(id: string, container: string): Promise<McpActionReport> {
+		this.record('restart_container', { id, container });
 		return this.report;
 	}
 

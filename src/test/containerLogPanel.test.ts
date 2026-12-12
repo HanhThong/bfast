@@ -101,6 +101,72 @@ suite('Container log tabs', () => {
 
 		assert.strictEqual(logTabs().length, before);
 	});
+
+	test('a restart ends the tab’s stream as “restarted”, then follows again from the engine’s start time', async () => {
+		const extensionUri = vscode.extensions.all.find((entry) =>
+			entry.id.endsWith('.bfast')
+		)?.extensionUri;
+		assert.ok(extensionUri);
+		const provider = new FakeEnvironmentProvider();
+		const store = new EnvironmentStore({
+			context,
+			provider,
+			runner: new FakeProcessRunner().runner,
+			portProbe: async () => true
+		});
+		const worker = container('worker');
+		const panel = ContainerLogPanel.show(extensionUri, store, env, worker);
+		opened.push(panel);
+
+		// The webview's own handshake is not this test's subject: what the host
+		// posts is, so the post is recorded and the tab marked ready by hand.
+		const posted: { type: string; reason?: string }[] = [];
+		const inside = panel as unknown as {
+			post(message: { type: string; reason?: string }): void;
+			ready: boolean;
+			start(): void;
+		};
+		inside.post = (message) => posted.push(message);
+		inside.ready = true;
+		inside.start();
+		// The real webview may also say it is ready and start a follow of its
+		// own; whichever began it, exactly one is live and it is the last run.
+		const live = () => provider.logRuns[provider.logRuns.length - 1];
+		assert.ok(provider.logRuns.length >= 1);
+
+		// The engine ends the follow as the container stops — before the
+		// restart returns — and the tab says why.
+		ContainerLogPanel.restarting(env, worker);
+		live().operation.resolveNow();
+		await settle();
+		assert.deepStrictEqual(
+			posted.filter((message) => message.type === 'containerLogEnded').map((message) => message.reason),
+			['the container was restarted']
+		);
+
+		// Mark the webview as having nothing more to say, so only the resume starts a follow.
+		inside.ready = true;
+		const before = provider.logRuns.length;
+		ContainerLogPanel.resume(env, worker, '2026-12-06T10:00:01.123456789Z');
+		assert.strictEqual(provider.logRuns.length, before + 1);
+		assert.strictEqual(provider.logSince[provider.logSince.length - 1], '2026-12-06T10:00:01.123456789Z');
+
+		// With no restart under way, a stream that ends is a container that went.
+		live().operation.resolveNow();
+		await settle();
+		// Every stream the restart ended says so — the webview may have begun a
+		// follow of its own in between, which the resume then ends the same way —
+		// and only the last, with no restart under way, is a container that went.
+		const reasons = posted
+			.filter((message) => message.type === 'containerLogEnded')
+			.map((message) => message.reason);
+		assert.strictEqual(reasons[reasons.length - 1], 'the container is gone');
+		assert.ok(
+			reasons.slice(0, -1).every((reason) => reason === 'the container was restarted'),
+			JSON.stringify(reasons)
+		);
+		store.dispose();
+	});
 });
 
 /** The tab list is updated over an event, so it lags the call that caused it. */

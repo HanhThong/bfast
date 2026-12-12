@@ -435,7 +435,7 @@ async function promptForStatus(current: TicketStatus): Promise<TicketStatus | un
  * on the old id would resolve to nothing. Closed and opened on the new id —
  * only when one was open, since opening a board nobody asked for is noise.
  */
-async function reopenBoard(oldId: string, newId: string): Promise<void> {
+export async function reopenBoard(oldId: string, newId: string): Promise<void> {
 	const tabs = vscode.window.tabGroups.all
 		.flatMap((group) => group.tabs)
 		.filter(

@@ -297,6 +297,12 @@
         "icon": "$(output)"
       },
       {
+        "command": "bfast.restartContainer",
+        "title": "Restart Container",
+        "category": "BFAST",
+        "icon": "$(debug-restart)"
+      },
+      {
         "command": "bfast.runScan",
         "title": "Run Scan",
         "category": "BFAST",
@@ -655,6 +661,10 @@
           "when": "false"
         },
         {
+          "command": "bfast.restartContainer",
+          "when": "false"
+        },
+        {
           "command": "bfast.newEnvironment",
           "when": "bfast.configured"
         },
@@ -894,6 +904,16 @@
           "group": "1_open@1"
         },
         {
+          "command": "bfast.restartContainer",
+          "when": "view == bfast.environments && viewItem == environmentContainer",
+          "group": "inline@2"
+        },
+        {
+          "command": "bfast.restartContainer",
+          "when": "view == bfast.environments && viewItem == environmentContainer",
+          "group": "2_container@1"
+        },
+        {
           "command": "bfast.runScan",
           "when": "view == bfast.environments && viewItem =~ /^environment:(stopped|running|error|unknown)/",
           "group": "3_scan@1"
@@ -1000,7 +1020,7 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run package",
-    "vsix": "npx --yes @vscode/vsce package --no-dependencies",
+    "vsix": "vsce package --no-dependencies",
     "package": "npm run compile:tsc && node esbuild.js --production",
     "compile": "npm run compile:tsc && npm run compile:web",
     "compile:tsc": "tsc -p ./",
@@ -1023,6 +1043,7 @@
     "@types/vscode": "^1.134.0",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.0.0",
+    "@vscode/vsce": "4.1.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.5.0",
     "marked": "^18.0.11",

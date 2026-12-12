@@ -167,8 +167,14 @@ token reaches a CI job or a colleague without anyone opening SonarQube.
 | `error` | the last operation failed; the detail says how |
 | `unknown` | Docker could not be queried |
 
-The section's title bar has **Deploy**, **Scan Workspace** and **Refresh**. Status also
-refreshes on a timer while the section is visible.
+The section's title bar has **Deploy**, **Scan Workspace** and **Refresh**. Status is
+also re-read every 20 seconds while the section is visible and the window is focused, and
+once at once when either comes back. That read is a **poll**, not a refresh: it runs in the
+background, repaints only when the server row changed, and a tick that lands while the last
+read is still waiting on the health probe is dropped. Refresh and every lifecycle gesture
+still drop the row and read afresh, with VS Code's progress bar, and a poll begun before
+one of them never lands after it. The environments section works the same way, for the
+same reason — see docs/environments/container-logs.md.
 
 ## The results tab
 

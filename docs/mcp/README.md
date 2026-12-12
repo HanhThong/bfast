@@ -77,12 +77,13 @@ a tool whose function is off cannot be called even by a client that listed it a 
 | Function | Tools | What it can do |
 |---|---|---|
 | `read` | `list_tickets`, `get_ticket` | Read the tree, and one ticket's description, history and metadata |
-| `write` | `create_ticket`, `rename_ticket`, `link_tickets`, `unlink_tickets` | Create a ticket under a parent, rename one, and link two tickets (blocks, relates to, duplicates, clones and their inverses) or remove a link |
+| `write` | `create_ticket`, `rename_ticket`, `update_ticket_description`, `set_ticket_assignee`, `change_ticket_type`, `link_tickets`, `unlink_tickets` | Create a ticket under a parent; rename one, replace its description, set or clear its assignee, turn an epic into a story or back; link two tickets (blocks, relates to, duplicates, clones and their inverses) or remove a link |
+| `delete` | `delete_ticket` | Delete a ticket and everything under it. Off by default and never implied by `write` — see [Deleting a ticket](#deleting-a-ticket) |
 | `designs` | `list_designs`, `get_design`, `create_design`, `update_design` | List, read, add and rewrite the technical design documents (ERD, sequence diagram, low level design, any style the workspace adds) on an epic or a story |
 | `status` | `set_ticket_status` | Move a ticket between `todo`, `in-progress`, `in-review`, `done`, `blocked` |
 | `tests` | `run_tests`, `set_test_case_service` | Start a Run Tests batch for a ticket's subtree; assign a test case to the [service](../tests/services.md) it runs as, or clear it |
 | `scan` | `run_scan` | Start a code scan of a ticket's environment, or of the workspace |
-| `environments` | `list_environments`, `start_environment`, `stop_environment` | List the dev environments and start or stop one |
+| `environments` | `list_environments`, `start_environment`, `stop_environment`, `list_containers`, `restart_container` | List the dev environments and their containers, start or stop one, and restart one of its containers |
 | `settings` | `get_settings`, `list_compose_services`, `update_environment_settings`, `update_test_settings`, `set_test_service`, `remove_test_service` | Read and change the `environments` and `tests` blocks of `bfast.json` — compose files, port variables, the project test command, and the [services](../tests/services.md) with their suites and compose services |
 
 Every write is recorded in the ticket's `history.md` under the workspace's configured `userName`,
@@ -93,8 +94,9 @@ every open board repaint after each write, as they do after one made in the wind
 
 Two things a client may ask for are **non-events**, and write nothing — no history entry and no
 `updatedAt` bump — so a tool that retries, or sets the same value on every loop, cannot bury a
-ticket's real history: a rename to the title the ticket already carries, and a move to the status
-it is already in. Both still answer with the ticket as it stands, so the client sees the state it
+ticket's real history: a rename to the title the ticket already carries, a move to the status
+it is already in, the description it already has, the assignee it already has, and the type it
+already is. Each still answers with the ticket as it stands, so the client sees the state it
 asked for without having to check first. That is the sidebar's own rule (Set status treats picking
 the current one as nothing to do), reached over the port.
 
@@ -161,19 +163,54 @@ the same `DesignStore` the board's design tabs use:
 
 There is no delete and no rename of a design over MCP.
 
-`write` deliberately has no delete. (`remove_test_service` is the one removal on offer: a service
-is a row in `bfast.json`, and git has it.) Removing a ticket takes its descendants with it and there is
-no undo; that is a gesture for a person in the sidebar, not for a client over a port.
+### Editing a ticket
+
+The three edits beside `rename_ticket` are the board's and the sidebar's own gestures, through the
+same store calls:
+
+- **`update_ticket_description` is the board's Save.** It replaces the whole description;
+  `baseUpdatedAt` — the `updatedAt` `get_ticket` answered — makes it refuse when the ticket changed
+  since, and when the client sends none the value read just before the write stands in, so a save
+  racing it is still refused rather than clobbered. The text is kept verbatim (no trimming), an
+  empty string clears it, and the history entry records both texts the way a board edit does. A
+  board open **mid-edit** on that ticket sees the drift and its next Save is refused.
+- **`set_ticket_assignee`** writes `assignee:` in `metadata.yaml` through the store's
+  `setAssignee` — one `changed — assignee` entry and an `updatedAt` bump, the `setService` shape. The
+  name is free text (BFAST keeps no list of people); a blank one clears it, and one holding a line
+  break is refused.
+- **`change_ticket_type` is the sidebar's Change Type to Story / Epic** without its dialog: the
+  same `typeChangeRefusal` (a top-level epic, children the new type cannot hold), the same refusal
+  while the ticket has an environment (its worktree, branch and stack are named after the id), and
+  the answer carries the new id. A board open on the old id is closed and reopened on the new one,
+  as the sidebar does.
+
+### Deleting a ticket
+
+`delete_ticket` is the one tool that destroys tickets, and it is a **function of its own**,
+`delete`, rather than part of `write`: removing a ticket takes its descendants, design documents
+and images with it, there is no dialog to confirm it over a port, and only git brings it back —
+so a workspace that lets a client file and edit tickets has not thereby let it delete them. It is
+off by default and a person switches it on by itself.
+
+It goes through the store's `deleteTicket`, which the sidebar's Delete uses — so the links other
+tickets held to the subtree are taken off them — and answers the ids that went, the ticket's own
+first. It is **refused while the ticket or anything under it has an environment**: deleting it
+would leave a worktree and a stack named after a ticket nobody can find any more. (The sidebar's
+Delete does not check this; a person can see the Environments section, a client may not.)
+
+Nothing else is deleted over MCP: not a design document, not an environment.
+`remove_test_service` is the one other removal on offer — a service is a row in `bfast.json`, and
+git has it.
 
 ## Long-running work
 
-`run_tests`, `run_scan`, `start_environment` and `stop_environment` all **start** the work and
-answer immediately. None of them waits for it to finish.
+`run_tests`, `run_scan`, `start_environment`, `stop_environment` and `restart_container` all
+**start** the work and answer immediately. None of them waits for it to finish.
 
 Two reasons, and both come from the same edge case: a test run or a scan takes minutes, and a
 client that gives up waiting must not leave the work half-done, nor start it twice when it
 retries. So the work belongs to the window, not to the HTTP request — cancelling the request
-cancels nothing — and each of the four is guarded against a second start by the same machinery
+cancels nothing — and each of them is guarded against a second start by the same machinery
 the sidebar uses:
 
 - `run_tests` goes through `testBatches.start()`, which already refuses a root that is running
@@ -190,10 +227,23 @@ the sidebar uses:
   queue, so a Start can never race a Stop on one environment. A backend that is not installed,
   not running or not implemented refuses **up front**, with that reason, rather than appearing to
   begin and then failing; listing still answers, with every status `unknown`.
+- `restart_container` goes through the same queue, so it waits behind a Start or Stop already
+  running rather than landing in the middle of it. The container is resolved **before** the
+  answer — by its service when the service has one container, or by the name
+  `list_containers` gives (`web-1`) — so a name that matches nothing, or a scaled service, is
+  an error the client reads at once, listing the containers there are. The one exception is an
+  environment with an operation in flight: mid-Start the listing is the stack mid-change, so a
+  name it does not show yet is queued as asked and the store decides when the Start is done.
+  A restart of a container whose restart is already queued or running answers
+  `started: false` and queues nothing: a second restart, unlike a second Start, is not
+  harmless. It restarts that container in place and rebuilds nothing; `start_environment` is
+  the way to pick up a changed compose file or image.
 
 A client learns the outcome by asking again: `get_ticket` shows the status a test run set and the
 history entry a scan wrote, and `list_environments` shows an environment's live status — and, while
-that status is `error`, the reason the last operation failed, as `error`.
+that status is `error`, the reason the last operation failed, as `error`. `list_containers`
+shows each container's state and the backend's own status line, so a restarted container is
+seen coming back up.
 
 ## Protocol details
 

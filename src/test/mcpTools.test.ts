@@ -10,7 +10,7 @@ import {
 	toolsOf,
 	type McpToolResult
 } from '../mcp/mcpTools';
-import { MCP_FUNCTION_IDS, type McpFunctionId } from '../settings/mcpSettings';
+import { DEFAULT_MCP_FUNCTIONS, MCP_FUNCTION_IDS, type McpFunctionId } from '../settings/mcpSettings';
 import { FakeMcpContext } from './fakeMcpContext';
 
 /** The JSON a tool answered with, parsed back. */
@@ -50,14 +50,82 @@ suite('MCP tools', () => {
 		assert.strictEqual(new Set(names).size, names.length);
 	});
 
-	test('deleting a ticket, a design document or an environment is deliberately not offered', () => {
-		// Each takes data with it and there is no undo: a gesture for a person in
-		// the sidebar, not for a client over a port. (Removing a *service* from
-		// the settings is a line in bfast.json, and git has it.)
-		assert.ok(
-			!MCP_TOOLS.some((tool) => /(delete|remove|destroy)_(ticket|design|environment)/.test(tool.name))
+	test('deleting a ticket is a function of its own, off by default; nothing else deletes', () => {
+		// A delete takes data with it and only git brings it back, so it never
+		// rides along with `write`: a person switches `delete` on by itself.
+		// Design documents and environments are still not deleted over MCP.
+		// (Removing a *service* from the settings is a line in bfast.json.)
+		const deleting = MCP_TOOLS.filter((tool) => /delete|destroy/.test(tool.name));
+		assert.deepStrictEqual(
+			deleting.map((tool) => [tool.name, tool.group]),
+			[['delete_ticket', 'delete']]
 		);
-		assert.ok(!MCP_TOOLS.some((tool) => /delete|destroy/.test(tool.name)));
+		assert.deepStrictEqual(toolsOf('delete').map((tool) => tool.name), ['delete_ticket']);
+		assert.ok(!DEFAULT_MCP_FUNCTIONS.includes('delete'));
+		assert.ok(
+			!MCP_TOOLS.some((tool) => /(delete|remove|destroy)_(design|environment)/.test(tool.name))
+		);
+	});
+
+	test('the ticket edits pass their arguments through, a description verbatim', async () => {
+		const context = new FakeMcpContext();
+		const description = '  ## Behaviour\n\nIndented, with a trailing newline.\n';
+		await callMcpTool(context, ALL, 'update_ticket_description', {
+			id: 'ST-1.1',
+			description,
+			baseUpdatedAt: '2026-09-20T00:00:00.000Z'
+		});
+		assert.deepStrictEqual(context.calls[0].args, {
+			id: 'ST-1.1',
+			description,
+			baseUpdatedAt: '2026-09-20T00:00:00.000Z'
+		});
+
+		// An empty description is a real answer — clear it — not a missing one.
+		await callMcpTool(context, ALL, 'update_ticket_description', { id: 'ST-1.1', description: '' });
+		assert.deepStrictEqual(context.calls[1].args, { id: 'ST-1.1', description: '' });
+		await assert.rejects(
+			() => callMcpTool(context, ALL, 'update_ticket_description', { id: 'ST-1.1' }),
+			(failure: unknown) => failure instanceof McpToolCallError
+		);
+
+		// A blank assignee clears it.
+		await callMcpTool(context, ALL, 'set_ticket_assignee', { id: 'ST-1.1', assignee: ' Lan ' });
+		await callMcpTool(context, ALL, 'set_ticket_assignee', { id: 'ST-1.1', assignee: '' });
+		assert.deepStrictEqual(
+			context.calls.slice(2).map((call) => call.args),
+			[
+				{ id: 'ST-1.1', assignee: 'Lan' },
+				{ id: 'ST-1.1', assignee: undefined }
+			]
+		);
+	});
+
+	test('change_ticket_type moves only between an epic and a story', async () => {
+		const context = new FakeMcpContext();
+		for (const type of ['testcase', 'ac', 'nonsense']) {
+			await assert.rejects(
+				() => callMcpTool(context, ALL, 'change_ticket_type', { id: 'ST-1.2', type }),
+				(failure: unknown) => failure instanceof McpToolCallError,
+				type
+			);
+		}
+		const result = await callMcpTool(context, ALL, 'change_ticket_type', {
+			id: 'ST-1.2',
+			type: 'epic'
+		});
+		assert.strictEqual((payload(result) as { id: string }).id, 'EP-1.2');
+	});
+
+	test('delete_ticket cannot be called with only write switched on', async () => {
+		const context = new FakeMcpContext();
+		const allButDelete = MCP_FUNCTION_IDS.filter((id) => id !== 'delete');
+		await assert.rejects(
+			() => callMcpTool(context, allButDelete, 'delete_ticket', { id: 'ST-1.1' }),
+			(failure: unknown) =>
+				failure instanceof McpToolCallError && /delete.*switched off/s.test(failure.message)
+		);
+		assert.strictEqual(context.calls.length, 0);
 	});
 
 	test('enabledTools offers exactly the tools of the switched-on functions', () => {
@@ -196,7 +264,7 @@ suite('MCP tools', () => {
 		});
 	});
 
-	test('the four long-running tools answer at once and report a refusal as a non-failure', async () => {
+	test('the long-running tools answer at once and report a refusal as a non-failure', async () => {
 		// A client that gave up waiting and retried must be told "nothing was
 		// started a second time", not handed an error.
 		const context = new FakeMcpContext();
@@ -205,7 +273,8 @@ suite('MCP tools', () => {
 			['run_tests', { id: 'ST-1.1' }],
 			['run_scan', {}],
 			['start_environment', { id: 'ST-1.1' }],
-			['stop_environment', { id: 'ST-1.1' }]
+			['stop_environment', { id: 'ST-1.1' }],
+			['restart_container', { id: 'ST-1.1', container: 'web' }]
 		] as const) {
 			const result = await callMcpTool(context, ALL, name, args);
 			assert.notStrictEqual(result.isError, true, name);
@@ -303,14 +372,23 @@ suite('MCP tools', () => {
 function sampleArguments(name: string): Record<string, unknown> {
 	switch (name) {
 		case 'get_ticket':
+		case 'delete_ticket':
+		case 'set_ticket_assignee':
 		case 'run_tests':
 		case 'start_environment':
 		case 'stop_environment':
+		case 'list_containers':
 			return { id: 'ST-1.1' };
+		case 'restart_container':
+			return { id: 'ST-1.1', container: 'web' };
 		case 'create_ticket':
 			return { type: 'story', title: 'A thing' };
 		case 'rename_ticket':
 			return { id: 'ST-1.1', title: 'A thing' };
+		case 'update_ticket_description':
+			return { id: 'ST-1.1', description: 'x' };
+		case 'change_ticket_type':
+			return { id: 'ST-1.1', type: 'epic' };
 		case 'set_ticket_status':
 			return { id: 'ST-1.1', status: 'done' };
 		case 'link_tickets':

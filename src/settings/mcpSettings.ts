@@ -27,6 +27,7 @@ export const DEFAULT_MCP_REACH: McpReach = 'local';
 export type McpFunctionId =
 	| 'read'
 	| 'write'
+	| 'delete'
 	| 'designs'
 	| 'status'
 	| 'tests'
@@ -37,6 +38,7 @@ export type McpFunctionId =
 export const MCP_FUNCTION_IDS: readonly McpFunctionId[] = [
 	'read',
 	'write',
+	'delete',
 	'designs',
 	'status',
 	'tests',

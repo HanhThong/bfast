@@ -125,8 +125,24 @@ export function activateScan(core: CoreServices, deps: ScanModuleDeps): ScanModu
 			servers,
 			output,
 			// The scan home is in the OS temp folder, and a container can be stopped
-			// from a terminal — so the Environments shape, on a slower timer.
-			pollWhileVisible(view, POLL_MS, () => tree.refresh()),
+			// from a terminal — so the Environments shape, on a slower timer: a
+			// quiet background read, never while the window is in the background,
+			// and once at once when the view or the window comes back.
+			pollWhileVisible(view, POLL_MS, () => {
+				if (vscode.window.state.focused) {
+					void tree.poll();
+				}
+			}),
+			view.onDidChangeVisibility(({ visible }) => {
+				if (visible) {
+					void tree.poll();
+				}
+			}),
+			vscode.window.onDidChangeWindowState(({ focused }) => {
+				if (focused && view.visible) {
+					void tree.poll();
+				}
+			}),
 			{ dispose: servers.onDidChange(() => tree.refresh()) },
 
 			...registerScanCommands(services, (target) => {

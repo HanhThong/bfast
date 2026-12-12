@@ -10,6 +10,7 @@ import type { DesignStore } from '../design/designStore';
 import type { EnvironmentStore } from '../environments/environmentStore';
 import { saveMcpClientConfig } from '../mcp/mcpClientFiles';
 import { mcpClient, mcpClientSnippet } from '../mcp/mcpClients';
+import { reopenBoard } from '../data/ticketCommands';
 import { bfastMcpContext } from '../mcp/mcpContext';
 import { McpServer } from '../mcp/mcpServer';
 import type { McpActionReport } from '../mcp/mcpTools';
@@ -55,6 +56,7 @@ export function activateMcp(core: CoreServices, deps: McpModuleDeps): McpModule 
 			environments: deps.environments,
 			log,
 			onDidWrite: deps.onDidWrite,
+			onDidChangeId: reopenBoard,
 			startScan: deps.startScan,
 			settings: {
 				current: () => settings.current,

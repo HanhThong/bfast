@@ -91,9 +91,42 @@ export function composePsArgs(project: string): string[] {
  * `docker logs --follow --tail <n> <container>` — the engine's own log store,
  * not compose, so a container that has already exited still has a log to open
  * and opening it is instant.
+ *
+ * With `since`, `--since <time>` is added: what a log tab follows after a
+ * restart, from the moment the container started again. `--tail` stays even
+ * then, and is not redundant: without a positive tail the engine reads the
+ * container's whole log file from its first line and drops what is older than
+ * `since` — a restart keeps the container's log, which on a chatty dev stack is
+ * hundreds of megabytes. The tail is cut first and `since` filters what is left,
+ * so the one difference is that a restart printing more than `tail` lines
+ * before the follow begins shows only the last `tail` of them.
  */
-export function dockerLogsArgs(containerId: string, tail: number): string[] {
-	return ['logs', '--follow', '--tail', String(tail), containerId];
+export function dockerLogsArgs(containerId: string, tail: number, since?: string): string[] {
+	return since === undefined
+		? ['logs', '--follow', '--tail', String(tail), containerId]
+		: ['logs', '--follow', '--since', since, '--tail', String(tail), containerId];
+}
+
+/**
+ * `docker inspect --format {{.State.StartedAt}} <container>` — when the engine
+ * last started the container, by the engine's clock. After a restart it is the
+ * one honest `--since` for the follow that picks the log up again: the host's
+ * clock may not agree with the engine's (a Docker Desktop or colima VM, a remote
+ * context), and the moment the container started again excludes the shutdown
+ * lines the previous follow already showed.
+ */
+export function dockerStartedAtArgs(containerId: string): string[] {
+	return ['inspect', '--format', '{{.State.StartedAt}}', containerId];
+}
+
+/**
+ * `docker restart <container>` — the engine, not compose, for the reason
+ * `dockerLogsArgs` gives: it acts on the container the row names by id, needs
+ * no compose file, and so still works on the stack a broken file left behind.
+ * A stopped (exited) container is started; the container is never recreated.
+ */
+export function dockerRestartArgs(containerId: string): string[] {
+	return ['restart', containerId];
 }
 
 /** One `--file` per entry, **in order** — compose merges later files over earlier ones. */

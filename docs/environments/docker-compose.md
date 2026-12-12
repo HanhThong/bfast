@@ -23,12 +23,14 @@ every environment at once, matched back by project name — neither touches a fo
 | Delete | `docker compose -p <project> <files> down --volumes --remove-orphans` |
 | Status | `docker compose ls --all --format json` |
 | Containers | `docker compose -p <project> ps --all --format json` |
-| Log | `docker logs --follow --tail <logTail> <container id>` |
+| Log | `docker logs --follow --tail <logTail> <container id>` (after a restart: `--since <started at>` beside `--tail`) |
+| Restart a container | `docker restart <container id>` |
+| Started at | `docker inspect --format {{.State.StartedAt}} <container id>` |
 
-Containers and Log take no folder, no `--file` and none of the variables below: like
+Containers, Log, Restart and Started at take no folder, no `--file` and none of the variables below: like
 Status they match containers by the project label the engine already holds, so a broken or
 missing compose file — the state a failing environment is most likely to be in — never
-hides the containers or their logs. `--all` includes containers that have **exited**,
+hides the containers, their logs or a restart. `--all` includes containers that have **exited**,
 which is where a failure explains itself. See
 [container-logs.md](container-logs.md) for what is done with them.
 

@@ -249,3 +249,154 @@ suite('Environment container rows', () => {
 		assert.strictEqual(item.collapsibleState, vscode.TreeItemCollapsibleState.Collapsed);
 	});
 });
+
+/**
+ * The timer polls, a gesture refreshes. A refresh drops the rows and VS Code
+ * draws its progress bar while they are read again; every read is a `docker
+ * compose` call, which takes seconds once Docker Desktop has been idle. So a
+ * timer that refreshed flashed that bar every ten seconds — and kept it up for
+ * good once a slow read overlapped the next tick. A poll reads in the
+ * background and repaints only when something changed.
+ */
+suite('Environment section polling', () => {
+	const handle = (patch: Partial<EnvironmentHandle> = {}): EnvironmentHandle => ({
+		id: 'master',
+		scope: 'master',
+		kind: 'docker-compose',
+		branch: 'main',
+		worktreePath: '/repo',
+		projectName: 'bfast-master-repo',
+		ports: { WEB_PORT: 20000 },
+		mainPort: 'WEB_PORT',
+		createdAt: '2026-09-20T00:00:00.000Z',
+		status: 'running',
+		...patch
+	});
+	const web = (status: string): EnvironmentContainer => ({
+		id: 'aaa',
+		name: 'bfast-master-repo-web-1',
+		service: 'web',
+		state: 'running',
+		status
+	});
+
+	/** A store that answers from fields a test sets, counting what it was asked. */
+	class FakeStore {
+		environments: EnvironmentHandle[] = [handle()];
+		containerStatus = 'Up 7 minutes (healthy)';
+		lists = 0;
+		containerCalls = 0;
+		/** While set, `list` waits for it — a Docker that is slow to answer. */
+		gate: Promise<void> | undefined;
+
+		async list(): Promise<EnvironmentHandle[]> {
+			this.lists++;
+			// What Docker said when it was asked, however long it took to say it.
+			const answer = this.environments.map((environment) => ({ ...environment }));
+			await this.gate;
+			return answer;
+		}
+
+		async containers(): Promise<EnvironmentContainer[]> {
+			this.containerCalls++;
+			return [web(this.containerStatus)];
+		}
+	}
+
+	const setup = () => {
+		const store = new FakeStore();
+		const tree = new EnvironmentTreeProvider({
+			environments: store as unknown as EnvironmentStore,
+			tickets: new MockTicketStore()
+		});
+		tree.setConfigured(true);
+		let fired = 0;
+		tree.onDidChangeTreeData(() => fired++);
+		return { store, tree, fired: () => fired };
+	};
+
+	/** What VS Code does on a paint with the master row open: the roots, then its children. */
+	const paint = async (tree: EnvironmentTreeProvider) => {
+		const roots = await tree.getChildren();
+		const children = await tree.getChildren(roots[0]);
+		return { roots, children };
+	};
+
+	test('a poll that finds nothing new repaints nothing and asks Docker nothing more', async () => {
+		const { store, tree, fired } = setup();
+		await paint(tree);
+		const before = fired();
+
+		await tree.poll();
+		assert.strictEqual(fired(), before, 'an unchanged section must not be repainted');
+
+		// Even when VS Code asks again, the rows it already has are served.
+		const lists = store.lists;
+		const calls = store.containerCalls;
+		await paint(tree);
+		assert.strictEqual(store.lists, lists);
+		assert.strictEqual(store.containerCalls, calls);
+	});
+
+	test('a poll that finds a change repaints once, with the rows it already read', async () => {
+		const { store, tree, fired } = setup();
+		await paint(tree);
+		const before = fired();
+
+		store.containerStatus = 'Up 8 minutes (healthy)';
+		await tree.poll();
+		assert.strictEqual(fired(), before + 1);
+
+		const lists = store.lists;
+		const { children } = await paint(tree);
+		assert.strictEqual(store.lists, lists, 'the repaint must not read Docker a second time');
+		const row = children.find((node) => node.kind === 'container');
+		assert.ok(row && row.kind === 'container');
+		assert.strictEqual(row.container.status, 'Up 8 minutes (healthy)');
+	});
+
+	test('a tick that lands while Docker is still answering the last one is dropped', async () => {
+		const { store, tree } = setup();
+		await paint(tree);
+
+		let release!: () => void;
+		store.gate = new Promise((resolve) => (release = resolve));
+		const lists = store.lists;
+		const first = tree.poll();
+		await tree.poll();
+		await tree.poll();
+		release();
+		await first;
+		assert.strictEqual(store.lists, lists + 1, 'polls must never pile up behind a slow Docker');
+	});
+
+	test('a refresh reads afresh, and a poll that started before it never lands after it', async () => {
+		const { store, tree, fired } = setup();
+		await paint(tree);
+
+		let release!: () => void;
+		store.gate = new Promise((resolve) => (release = resolve));
+		const stale = tree.poll();
+		store.gate = undefined;
+
+		store.environments = [handle({ status: 'stopped' })];
+		tree.refresh();
+		const firedAfterRefresh = fired();
+		const { roots } = await paint(tree);
+		assert.ok(roots[0].kind === 'environment' && roots[0].environment.status === 'stopped');
+
+		release();
+		await stale;
+		assert.strictEqual(fired(), firedAfterRefresh, 'the older read must not repaint over the newer one');
+	});
+
+	test('a collapsed environment costs no container listing per poll', async () => {
+		const { store, tree } = setup();
+		await paint(tree);
+		tree.setExpanded('master', false);
+
+		const calls = store.containerCalls;
+		await tree.poll();
+		assert.strictEqual(store.containerCalls, calls);
+	});
+});

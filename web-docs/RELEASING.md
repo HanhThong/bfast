@@ -7,13 +7,14 @@ workflows with Wrangler and served as they are. Cloudflare builds nothing itself
 - **Preview version** (`wrangler versions upload --preview-alias <branch>`): stored beside the live one,
   reachable only at its own preview address — `https://master-bfast.<subdomain>.workers.dev` for the
   latest `master` — and never served at the site's address.
-- **Deployment** (`wrangler deploy`): becomes what the site serves, at `DOCS_URL`. Only a release does it.
+- **Deployment** (`wrangler deploy`): becomes what the site serves, at `DOCS_URL`. A release does it, or
+  a run of **Docs** by hand on `master` with the `production` target.
 
 Three workflows upload:
 
 | Workflow | Runs on | Does |
 |---|---|---|
-| [`docs.yml`](../.github/workflows/docs.yml) | A pull request or a push to `master` touching `web-docs/`, or by hand | Checks and builds the site. On `master` and by hand it uploads the build as a **preview version** named after the branch (`https://master-bfast.<subdomain>.workers.dev`) and checks it answers. A pull request deploys nothing. |
+| [`docs.yml`](../.github/workflows/docs.yml) | A pull request or a push to `master` touching `web-docs/`, or by hand | Checks and builds the site. On `master` it uploads the build as a **preview version** named after the branch (`https://master-bfast.<subdomain>.workers.dev`) and checks it answers. A pull request deploys nothing. By hand it runs on its own, with no tag and no release — see [Run the docs pipeline by hand](#run-the-docs-pipeline-by-hand). |
 | [`release.yml`](../.github/workflows/release.yml) | A pushed tag `v*` — an **extension** release | Tests and packages the extension, runs `docs.yml` on the tagged commit and deploys it to **production**, then creates the extension's GitHub Release. See [RELEASING.md](../RELEASING.md). |
 | [`docs-release.yml`](../.github/workflows/docs-release.yml) | A pushed tag `docs-v*` | Runs `docs.yml` again on the tagged commit, deploys it to **production**, then creates the GitHub Release. |
 
@@ -65,6 +66,24 @@ to try before releasing: the run's summary names its address
 
 Changes outside `web-docs/` do not run the docs workflow, and changes inside it do not run the
 extension's test suite.
+
+## Run the docs pipeline by hand
+
+**Actions → Docs → Run workflow**, pick the branch, then the **target**:
+
+| Target | Does |
+|---|---|
+| `preview` (default) | Checks and builds the branch and uploads it as a preview version under an alias named after the branch (`https://<branch>-bfast.<subdomain>.workers.dev`), then checks it answers. The live site is untouched. |
+| `production` | Checks and builds `master` and deploys it to the live site, then checks it at `DOCS_URL`. Refused on any other branch, and refused before anything is built when `DOCS_URL` or the Cloudflare secrets are missing. |
+| `none` | Checks and builds only: typecheck, build, broken links. Deploys nothing and needs no secret. |
+
+Nothing here needs a tag, and no GitHub Release is created: `production` by hand is for putting
+`master`'s documentation live now — a correction that cannot wait for a version. A run that should
+leave a version behind is a `docs-v*` tag, below. A production run is never cancelled by a later push,
+and every production deployment — by hand, a `v*` release or a `docs-v*` release — waits for the one
+already deploying, so two never race for the live site. GitHub keeps only one run waiting: a third
+that arrives while one waits replaces it, and is re-run by hand. A `none` run has a group of its own
+and never cancels the preview a push to `master` is uploading.
 
 ## Release a docs-only version
 
@@ -125,7 +144,9 @@ npx wrangler@4 versions upload --preview-alias my-preview
 ```
 
 That makes a preview at `https://my-preview-bfast.<subdomain>.workers.dev`. `npx wrangler@4 deploy`
-instead replaces the live site outside a release.
+instead replaces the live site outside a release — though [the workflow by hand](#run-the-docs-pipeline-by-hand)
+with the `production` target does the same from `master` with the build checked first, and is the
+better route.
 
 ## Caching
 

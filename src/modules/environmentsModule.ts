@@ -95,9 +95,63 @@ export function activateEnvironments(
 			// watcher does not fire reliably — so the section polls instead, and only
 			// while it is actually visible. Every command already refreshes
 			// explicitly; the timer is what keeps a `docker stop` typed into a
-			// terminal from going unnoticed.
-			pollWhileVisible(view, POLL_MS, () => tree.refresh()),
+			// terminal from going unnoticed. It polls rather than refreshes, so the
+			// rows repaint only when they changed and no progress bar flashes every
+			// tick; and not while the window is in the background, where nobody
+			// sees the section — coming back to it, or showing it again, reads once
+			// at once instead of waiting out the interval.
+			pollWhileVisible(view, POLL_MS, () => {
+				if (vscode.window.state.focused) {
+					void tree.poll();
+				}
+			}),
+			view.onDidChangeVisibility(({ visible }) => {
+				if (visible) {
+					void tree.poll();
+				}
+			}),
+			vscode.window.onDidChangeWindowState(({ focused }) => {
+				if (focused && view.visible) {
+					void tree.poll();
+				}
+			}),
+			view.onDidExpandElement(({ element }) => {
+				if (element.kind === 'environment') {
+					tree.setExpanded(element.environment.id, true);
+				}
+			}),
+			view.onDidCollapseElement(({ element }) => {
+				if (element.kind === 'environment') {
+					tree.setExpanded(element.environment.id, false);
+				}
+			}),
 			{ dispose: store.onDidChange(() => tree.refresh()) },
+			// Whoever restarted it — a row's menu or an MCP client — a log tab open
+			// on the container says why its stream ended and follows it again. The
+			// listing is asked afresh so the tab's header shows the container as it
+			// came back, not as it was.
+			{
+				dispose: store.onDidRestartContainer((event) => {
+					const { env: environment, container } = event;
+					if (event.phase === 'begin') {
+						ContainerLogPanel.restarting(environment, container);
+						return;
+					}
+					if (event.phase === 'failed') {
+						ContainerLogPanel.restartFailed(environment, container);
+						return;
+					}
+					void store.containers(environment).then(
+						(containers) =>
+							ContainerLogPanel.resume(
+								environment,
+								containers.find((candidate) => candidate.name === container.name) ?? container,
+								event.since
+							),
+						() => ContainerLogPanel.resume(environment, container, event.since)
+					);
+				})
+			},
 
 			...registerEnvironmentCommands({
 				environments: store,

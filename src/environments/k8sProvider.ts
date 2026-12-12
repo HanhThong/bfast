@@ -61,6 +61,10 @@ export class K8sProvider implements EnvironmentProvider {
 		return notImplemented();
 	}
 
+	restartContainer(): EnvironmentOperation {
+		return notImplemented();
+	}
+
 	dispose(): void {
 		// Nothing lives here to cancel.
 	}

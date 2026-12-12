@@ -1202,8 +1202,14 @@ skill — and is the single address for "what actually gets sent".
     port is still returned, since the file already names it. The master environment has no
     worktree, so nothing here applies to it.
   - The worktrees live **outside the workspace**, where a `RelativePattern` watcher does not fire —
-    so [environmentsModule.ts](src/modules/environmentsModule.ts) polls (`pollWhileVisible`: 10s, only while the view is visible) instead of
-    watching, and every command refreshes explicitly. The marker is also what makes a worktree
+    so [environmentsModule.ts](src/modules/environmentsModule.ts) polls (`pollWhileVisible`: 10s, only while the view is visible
+    and the window focused, and once at once on showing or refocusing) instead of watching, and every command refreshes
+    explicitly. **A poll is not a refresh**: `EnvironmentTreeProvider.poll()` reads in the background, one at a time,
+    and fires only when the rows differ from its cached snapshot, while `refresh()` drops the snapshot and lets VS Code
+    show its progress bar — a timer that refreshed flashed that bar every tick and, once a slow `docker compose` call
+    overlapped the next tick, kept it up for good. A `generation` counter keeps a poll begun before a refresh from
+    landing after it; container rows are read only for expanded environments (`setExpanded`).
+    `ScanTreeProvider` follows the same split on its 20s timer (its health probe is just as slow). The marker is also what makes a worktree
     window self-describing: `resolveWorktreeHome` (in
     [environmentContext.ts](src/environments/environmentContext.ts)) recognises a workspace folder
     that *is* a worktree — under a worktrees home **and** carrying a readable marker, so a marker
@@ -1245,7 +1251,24 @@ skill — and is the single address for "what actually gets sent".
   - Sidebar: [environmentTreeProvider.ts](src/environments/environmentTreeProvider.ts) renders
     `contextValue = 'environment:<status>'` — the seam the Start/Stop/Delete `when` clauses gate on
     (Start from `stopped|error`, Stop from `running`, Delete from `stopped|running|error`; keep
-    package.json in sync) — and a child row per port, main port first. The environment row has
+    package.json in sync) — and a child row per port, main port first. A container row
+    (`environmentContainer`) offers **Restart Container** (`bfast.restartContainer` →
+    `EnvironmentStore.restartContainer`): a **write**, so unlike `containers()`/`logs()` it
+    goes through the per-environment queue under status `restarting`, re-resolves the
+    container inside it (`resolveContainer` — full name, short name, or a service with one
+    container), and fires `onDidRestartContainer` with `begin` before `docker restart` (so the
+    tab's stream, which the engine ends at the stop, reads "was restarted", not "gone"), then
+    `end` with the engine's `StartedAt` (the optional `containerStartedAt`, `docker inspect`;
+    host time only as the fallback — `--since` is compared with the engine's clock) or
+    `failed`; `ContainerLogPanel.resume` follows again `--since` it, `--tail` kept beside it
+    (without a tail the engine reads the whole log file). Three rules hold it: its cancel is
+    its own (`AbortSignal` → `enqueue`; a restart dropped while queued answers at once and
+    records nothing — `operate`'s default `cancel(id)` would kill the Start it waits behind);
+    a `not-found` refusal never becomes `lastError` (a Stop's `compose down` leaves nothing to
+    restart, and a stopped stack must not read `error`); and one restart per container at a
+    time (`isRestartPending`, `busy`), which MCP's `restart_container` answers as
+    `started: false` — it also queues an unseen name while an operation is in flight rather
+    than refusing it. docs/environments/container-logs.md §Restarting a container is the spec. The environment row has
     deliberately **no `item.command`** (a window opens only via right-click → "Open in New Window",
     so browsing the list cannot spawn windows), while a **port row answers the click** with
     `bfast.openEnvironmentPort` → `http://localhost:<port>` in the editor's Simple Browser — a tab
@@ -1678,6 +1701,13 @@ skill — and is the single address for "what actually gets sent".
     the **`mcp` block moved** (or the server is not running): `mcpModule` keeps the JSON it last
     applied, because the `settings` tools save the file themselves and a restart would drop the
     very session that asked, mid-answer.
+  - **Deleting a ticket is a function of its own** (`delete` → `delete_ticket`, off by default,
+    never implied by `write`), refused while anything in the subtree has an environment; nothing
+    else deletes over MCP. `write` also carries `update_ticket_description` (the board's Save:
+    `baseUpdatedAt`, or the value just read, is the conflict token), `set_ticket_assignee`
+    (`TicketWriter.setAssignee`, the `setService` shape) and `change_ticket_type` (refused with an
+    environment; `onDidChangeId` → `reopenBoard` moves an open board to the new id). Each asks for
+    the current value as a non-event. docs/mcp/README.md §Editing a ticket / §Deleting a ticket.
   - **The `settings` function writes `bfast.json`** (`get_settings`, `list_compose_services`,
     `update_environment_settings`, `update_test_settings`, `set_test_service`,
     `remove_test_service`), in the Node-free [mcpSettingsContext.ts](src/mcp/mcpSettingsContext.ts)

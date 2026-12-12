@@ -47,6 +47,7 @@ import {
 	MASTER_ENVIRONMENT_ID,
 	environmentLabel,
 	environmentProjectName,
+	resolveContainer,
 	type EnvironmentContainer,
 	type EnvironmentDescriptor,
 	type EnvironmentHandle,
@@ -67,6 +68,25 @@ import {
 import { allocatePorts, type PortProbe } from './portAllocator';
 import { runProcess, type ProcessRunner } from '../platform/runProcess';
 import { errorMessage } from '../platform/errors';
+
+/**
+ * What `onDidRestartContainer` hands a listener, once per phase of one restart:
+ * `begin` as the restart is sent (the container is about to stop), then `end`
+ * with the moment the container started again — the engine's own clock — or
+ * `failed`. Every `begin` is followed by exactly one of the other two.
+ */
+export type ContainerRestartEvent =
+	| { phase: 'begin'; env: EnvironmentDescriptor; container: EnvironmentContainer }
+	| { phase: 'end'; env: EnvironmentDescriptor; container: EnvironmentContainer; since: string }
+	| { phase: 'failed'; env: EnvironmentDescriptor; container: EnvironmentContainer };
+
+export type ContainerRestartListener = (event: ContainerRestartEvent) => void;
+
+/** What a caller can hand `restartContainer` to cancel that restart alone. */
+export interface RestartCancellation {
+	readonly aborted: boolean;
+	addEventListener(type: 'abort', listener: () => void, options?: { once?: boolean }): void;
+}
 
 export interface EnvironmentStoreDeps {
 	context: EnvironmentContext;
@@ -116,6 +136,9 @@ export class EnvironmentStore {
 	private readonly pending = new Map<string, EnvironmentHandle>();
 
 	private readonly listeners = new Set<() => void>();
+	private readonly restartListeners = new Set<ContainerRestartListener>();
+	/** The container references with a restart queued or running, per environment. */
+	private readonly pendingRestarts = new Map<string, Set<string>>();
 
 	constructor(deps: EnvironmentStoreDeps) {
 		this.context = deps.context;
@@ -130,6 +153,16 @@ export class EnvironmentStore {
 	onDidChange(listener: () => void): () => void {
 		this.listeners.add(listener);
 		return () => this.listeners.delete(listener);
+	}
+
+	/**
+	 * Fires as a container restart begins and as it ends, whoever asked for it —
+	 * the sidebar or the MCP server — so an open log tab can say why its stream
+	 * ended and pick the container up again. Returns the unsubscribe.
+	 */
+	onDidRestartContainer(listener: ContainerRestartListener): () => void {
+		this.restartListeners.add(listener);
+		return () => this.restartListeners.delete(listener);
 	}
 
 	/** The configured provider's own answer, for commands to refuse early with a reason. */
@@ -200,12 +233,16 @@ export class EnvironmentStore {
 	logs(
 		env: EnvironmentDescriptor,
 		container: EnvironmentContainer,
-		onProgress?: EnvironmentProgressListener
+		onProgress?: EnvironmentProgressListener,
+		since?: string
 	): EnvironmentOperation {
 		return this.provider.logs(
 			env,
 			container,
-			{ tail: environmentLogTail(this.context.settings()) },
+			{
+				tail: environmentLogTail(this.context.settings()),
+				...(since === undefined ? {} : { since })
+			},
 			onProgress
 		);
 	}
@@ -460,6 +497,92 @@ export class EnvironmentStore {
 	}
 
 	/**
+	 * Whether a restart of `container` (the reference it was asked with) is
+	 * queued or running for the environment — so a client that asks twice is
+	 * told, rather than having the container bounced a second time.
+	 */
+	isRestartPending(id: string, container: string): boolean {
+		return this.pendingRestarts.get(id)?.has(container.trim()) ?? false;
+	}
+
+	/**
+	 * Restarts one container of the environment's stack, named by
+	 * `resolveContainer`'s rule — its name, its name without the project
+	 * prefix, or its service. Answers the container restarted.
+	 *
+	 * A **write**, so it is queued like Start and Stop: a restart landing in the
+	 * middle of a Stop would bring back a container the Stop had just taken
+	 * down. The containers are listed again inside the queue rather than taken
+	 * from the caller, because a Start ahead of it in the queue recreates every
+	 * one of them under a new id — and a Stop removes them, in which case there
+	 * is nothing to restart and the refusal (`not-found`) leaves the
+	 * environment's status as it was. A restart already pending for the same
+	 * reference is refused with `busy` rather than queued twice: unlike a second
+	 * Start, a second restart is not harmless. `cancellation` cancels this
+	 * restart alone; `cancel(id)` still cancels everything.
+	 */
+	restartContainer(
+		id: string,
+		container: string,
+		cancellation?: RestartCancellation
+	): Promise<EnvironmentContainer> {
+		const reference = container.trim();
+		if (this.isRestartPending(id, reference)) {
+			return Promise.reject(
+				new EnvironmentError(
+					'busy',
+					`A restart of “${reference}” is already queued for ${environmentLabel(id)}.`
+				)
+			);
+		}
+		const pending = this.pendingRestarts.get(id) ?? new Set<string>();
+		pending.add(reference);
+		this.pendingRestarts.set(id, pending);
+
+		return this.enqueue(
+			id,
+			'restarting',
+			async (op) => {
+				const descriptor = await this.descriptorFor(id);
+				op.throwIfCancelled();
+				const target = resolveContainer(
+					descriptor,
+					await this.provider.containers(descriptor),
+					reference
+				);
+				op.throwIfCancelled();
+
+				// The host's clock, kept only as the fallback: the engine's own
+				// record of when the container started again is what `--since`
+				// is compared with, and the two clocks need not agree (a VM, a
+				// remote docker context).
+				const sent = new Date().toISOString();
+				this.fireRestart({ phase: 'begin', env: descriptor, container: target });
+				try {
+					const operation = this.provider.restartContainer(descriptor, target, this.onProgress);
+					op.track(operation);
+					await operation.completed;
+				} catch (error) {
+					this.fireRestart({ phase: 'failed', env: descriptor, container: target });
+					throw error;
+				}
+				const started = await this.provider
+					.containerStartedAt?.(descriptor, target)
+					.catch(() => undefined);
+				this.fireRestart({ phase: 'end', env: descriptor, container: target, since: started ?? sent });
+				return target;
+			},
+			cancellation
+		).finally(() => {
+			const left = this.pendingRestarts.get(id);
+			left?.delete(reference);
+			if (left?.size === 0) {
+				this.pendingRestarts.delete(id);
+			}
+		});
+	}
+
+	/**
 	 * Destroys the stack (volumes included), then removes what the environment
 	 * owns on disk. For a ticket that is its worktree — the branch is kept: it
 	 * may hold commits, and deleting work is worse than leaving a branch. For
@@ -516,6 +639,7 @@ export class EnvironmentStore {
 			}
 		}
 		this.listeners.clear();
+		this.restartListeners.clear();
 	}
 
 	// ------------------------------------------------------------------ private
@@ -574,11 +698,33 @@ export class EnvironmentStore {
 	private enqueue<T>(
 		id: string,
 		status: EnvironmentStatus,
-		work: (op: LiveOperation) => Promise<T>
+		work: (op: LiveOperation) => Promise<T>,
+		cancellation?: RestartCancellation
 	): Promise<T> {
 		// The operation exists from the moment it is queued, so a cancel aimed
 		// at it lands even before its turn comes.
 		const op = new LiveOperation();
+		if (cancellation?.aborted) {
+			op.cancel();
+		}
+		// A restart dropped while it still waits its turn answers at once — the
+		// notification that asked for it should not sit there until the Start
+		// ahead of it is done — and, having run nothing, records nothing.
+		let abortedWhileQueued: ((error: unknown) => void) | undefined;
+		const dropped = new Promise<never>((_resolve, reject) => {
+			abortedWhileQueued = reject;
+		});
+		dropped.catch(() => undefined);
+		cancellation?.addEventListener(
+			'abort',
+			() => {
+				op.cancel();
+				if (!op.begun) {
+					abortedWhileQueued?.(new EnvironmentCancelledError());
+				}
+			},
+			{ once: true }
+		);
 		const queued = this.liveOps.get(id) ?? new Set();
 		queued.add(op);
 		this.liveOps.set(id, queued);
@@ -600,7 +746,7 @@ export class EnvironmentStore {
 		// The chain has to survive a rejection, or one failed operation blocks
 		// every later one for that environment.
 		this.queue.set(id, run.catch(() => undefined));
-		return run;
+		return cancellation ? Promise.race([run, dropped]) : run;
 	}
 
 	private async perform<T>(
@@ -618,13 +764,21 @@ export class EnvironmentStore {
 			// A cancel that arrived while this was still queued stops it here,
 			// before anything is spawned.
 			op.throwIfCancelled();
+			op.begun = true;
 			const result = await work(op);
 			this.lastError.delete(id);
 			return result;
 		} catch (error) {
 			// A cancelled operation leaves `error` too: a half-done start is not a
 			// clean stopped, and "cancelled" as the reason is the honest label.
-			this.lastError.set(id, errorMessage(error));
+			// A refusal that ran nothing — the container asked for is not there —
+			// says nothing about the stack, so the status stays what it was.
+			// Nor does a restart dropped before its turn came: it ran nothing.
+			const refused = error instanceof EnvironmentError && error.code === 'not-found';
+			const droppedUnrun = status === 'restarting' && !op.begun;
+			if (!refused && !droppedUnrun) {
+				this.lastError.set(id, errorMessage(error));
+			}
 			throw error;
 		} finally {
 			const operations = this.liveOps.get(id);
@@ -889,6 +1043,16 @@ export class EnvironmentStore {
 		}
 	}
 
+	private fireRestart(event: ContainerRestartEvent): void {
+		for (const listener of [...this.restartListeners]) {
+			try {
+				listener(event);
+			} catch {
+				// A listener's failure is not the restart's.
+			}
+		}
+	}
+
 	private fireChange(): void {
 		for (const listener of this.listeners) {
 			try {
@@ -906,6 +1070,8 @@ export class EnvironmentStore {
  * that lands between steps is honoured at the next `throwIfCancelled`.
  */
 class LiveOperation {
+	/** Its turn came and its work began — a cancel from now on stops something real. */
+	begun = false;
 	private cancelled = false;
 	private reason: string | undefined;
 	private current: { cancel(reason?: string): void } | undefined;

@@ -17,7 +17,7 @@ import { FileTicketStore } from '../data/fileTicketStore';
 import { BUILT_IN_STYLES } from '../design/designDocument';
 import { DesignStore } from '../design/designStore';
 import type { TrackerContext } from '../data/trackerContext';
-import type { EnvironmentHandle } from '../environments/environmentProvider';
+import type { EnvironmentContainer, EnvironmentHandle } from '../environments/environmentProvider';
 import { bfastMcpContext, MCP_PROVENANCE, type McpEnvironments } from '../mcp/mcpContext';
 import type { McpToolContext } from '../mcp/mcpTools';
 import type { TestBatches, TestBatchStart } from '../testing/testBatches';
@@ -74,9 +74,11 @@ function handle(id: string, overrides: Partial<EnvironmentHandle> = {}): Environ
 /** An environment store that lists what it was given and records what it was asked. */
 function fakeEnvironments(
 	handles: EnvironmentHandle[],
-	availability: { ok: boolean; message?: string } = { ok: true }
-): McpEnvironments & { operations: string[] } {
+	availability: { ok: boolean; message?: string } = { ok: true },
+	containers: Record<string, EnvironmentContainer[]> = {}
+): McpEnvironments & { operations: string[]; pending: Set<string> } {
 	const operations: string[] = [];
+	const pending = new Set<string>();
 	return {
 		operations,
 		availability: async () => availability,
@@ -87,7 +89,33 @@ function fakeEnvironments(
 		},
 		stop: async (id) => {
 			operations.push(`stop ${id}`);
-		}
+		},
+		containers: async (env) => containers[env.id] ?? [],
+		restartContainer: async (id, container) => {
+			operations.push(`restart ${id} ${container}`);
+			const found = (containers[id] ?? []).find((candidate) => candidate.name === container);
+			if (!found) {
+				throw new Error(`no container ${container}`);
+			}
+			return found;
+		},
+		isRestartPending: (id, container) => pending.has(`${id} ${container}`),
+		pending
+	};
+}
+
+/** A container of `bfast-st-1.1`'s stack, the project prefix `handle()` gives it. */
+function container(
+	service: string,
+	overrides: Partial<EnvironmentContainer> = {}
+): EnvironmentContainer {
+	return {
+		id: `id-${service}`,
+		name: `bfast-st-1.1-${service}-1`,
+		service,
+		state: 'running',
+		status: 'Up 3 minutes',
+		...overrides
 	};
 }
 
@@ -235,6 +263,164 @@ suite('MCP context', () => {
 		assert.strictEqual(writes, 0);
 	});
 
+	/** The setup's context, with environments that list `handles`. */
+	const withEnvironments = (handles: EnvironmentHandle[]): McpToolContext =>
+		bfastMcpContext({
+			store,
+			batches,
+			environments: fakeEnvironments(handles),
+			onDidWrite: () => {
+				writes++;
+			},
+			startScan: async () => ({ started: true, message: 'scan' })
+		});
+
+	test('a description edit records both texts with its provenance; the same text writes nothing', async () => {
+		const epic = await context.createTicket({ type: 'epic', title: 'Auth', description: 'Old' });
+		const before = (await store.getDetail(epic.id))!;
+
+		const updated = (await context.updateDescription({
+			id: epic.id,
+			description: '## Goals\n\nNew',
+			baseUpdatedAt: before.updatedAt
+		})) as { description: string };
+		assert.strictEqual(updated.description, '## Goals\n\nNew');
+
+		const after = (await store.getDetail(epic.id))!;
+		assert.strictEqual(after.description, '## Goals\n\nNew');
+		const entry = after.history[after.history.length - 1];
+		assert.strictEqual(entry.field, 'description');
+		assert.strictEqual(entry.from, 'Old');
+		assert.strictEqual(entry.to, '## Goals\n\nNew');
+		assert.strictEqual(entry.author, 'Test Runner');
+		assert.match(entry.comment ?? '', new RegExp(MCP_PROVENANCE));
+		assert.strictEqual(writes, 2);
+
+		await context.updateDescription({ id: epic.id, description: '## Goals\n\nNew' });
+		const unchanged = (await store.getDetail(epic.id))!;
+		assert.strictEqual(unchanged.history.length, after.history.length);
+		assert.strictEqual(unchanged.updatedAt, after.updatedAt);
+		assert.strictEqual(writes, 2);
+	});
+
+	test('a description edit against a stale updatedAt is refused and writes nothing', async () => {
+		const epic = await context.createTicket({ type: 'epic', title: 'Auth', description: 'Old' });
+		const read = (await store.getDetail(epic.id))!;
+		// Someone else saves after the client read the ticket.
+		await store.updateDescription(epic.id, 'Theirs', read.updatedAt);
+
+		await assert.rejects(
+			() => context.updateDescription({ id: epic.id, description: 'Mine', baseUpdatedAt: read.updatedAt }),
+			/changed since it was read.*get_ticket/s
+		);
+		assert.strictEqual((await store.getDetail(epic.id))!.description, 'Theirs');
+		await assert.rejects(
+			() => context.updateDescription({ id: 'EP-9', description: 'x' }),
+			/EP-9/
+		);
+		assert.strictEqual(writes, 1);
+	});
+
+	test('an assignee is set and cleared with history entries; the same one writes nothing', async () => {
+		const epic = await context.createTicket({ type: 'epic', title: 'Auth' });
+
+		const assigned = await context.setAssignee(epic.id, 'Lan');
+		assert.strictEqual(assigned.assignee, 'Lan');
+		let detail = (await store.getDetail(epic.id))!;
+		assert.strictEqual(detail.assignee, 'Lan');
+		let entry = detail.history[detail.history.length - 1];
+		assert.strictEqual(entry.field, 'assignee');
+		assert.strictEqual(entry.from, undefined);
+		assert.strictEqual(entry.to, 'Lan');
+		assert.match(entry.comment ?? '', new RegExp(MCP_PROVENANCE));
+
+		const entries = detail.history.length;
+		await context.setAssignee(epic.id, 'Lan');
+		assert.strictEqual((await store.getDetail(epic.id))!.history.length, entries);
+		assert.strictEqual(writes, 2);
+
+		const cleared = await context.setAssignee(epic.id, undefined);
+		assert.strictEqual(cleared.assignee, undefined);
+		detail = (await store.getDetail(epic.id))!;
+		assert.strictEqual(detail.assignee, undefined);
+		entry = detail.history[detail.history.length - 1];
+		assert.strictEqual(entry.from, 'Lan');
+		assert.strictEqual(entry.to, undefined);
+
+		await assert.rejects(() => context.setAssignee(epic.id, 'Two\nlines'), /one line/);
+	});
+
+	test('a story becomes an epic and back, keeping its ordinal; the board is moved to the new id', async () => {
+		const moved: string[] = [];
+		const ctx = bfastMcpContext({
+			store,
+			batches,
+			environments,
+			onDidWrite: () => {
+				writes++;
+			},
+			onDidChangeId: (from, to) => {
+				moved.push(`${from} → ${to}`);
+			},
+			startScan: async () => ({ started: true, message: 'scan' })
+		});
+		const epic = await ctx.createTicket({ type: 'epic', title: 'Auth' });
+		const story = await ctx.createTicket({ parentId: epic.id, type: 'story', title: 'Sign in' });
+
+		const asEpic = await ctx.changeType(story.id, 'epic');
+		assert.strictEqual(asEpic.id, story.id.replace(/^ST-/, 'EP-'));
+		assert.strictEqual(asEpic.type, 'epic');
+		const entry = (await store.getDetail(asEpic.id))!.history.at(-1)!;
+		assert.strictEqual(entry.field, 'type');
+		assert.match(entry.comment ?? '', new RegExp(MCP_PROVENANCE));
+		assert.deepStrictEqual(moved, [`${story.id} → ${asEpic.id}`]);
+
+		// The same type again is a non-event.
+		const writesBefore = writes;
+		assert.strictEqual((await ctx.changeType(asEpic.id, 'epic')).id, asEpic.id);
+		assert.strictEqual(writes, writesBefore);
+
+		// A top-level epic cannot become a story.
+		await assert.rejects(() => ctx.changeType(epic.id, 'story'));
+	});
+
+	test('a type change is refused while the ticket has an environment', async () => {
+		const epic = await context.createTicket({ type: 'epic', title: 'Auth' });
+		const story = await context.createTicket({ parentId: epic.id, type: 'story', title: 'Sign in' });
+		const ctx = withEnvironments([handle(story.id)]);
+
+		await assert.rejects(() => ctx.changeType(story.id, 'epic'), /has an environment/);
+		assert.strictEqual((await store.getSummary(story.id))?.type, 'story');
+	});
+
+	test('a delete removes the subtree, answers what went, and takes links off the rest', async () => {
+		const epic = await context.createTicket({ type: 'epic', title: 'Auth' });
+		const story = await context.createTicket({ parentId: epic.id, type: 'story', title: 'Sign in' });
+		const ac = await context.createTicket({ parentId: story.id, type: 'ac', title: 'Wrong password' });
+		const other = await context.createTicket({ parentId: epic.id, type: 'story', title: 'Sign up' });
+		await context.linkTickets(other.id, 'blocks', story.id);
+		const writesBefore = writes;
+
+		const answer = await context.deleteTicket(story.id);
+		assert.deepStrictEqual(answer.deleted, [story.id, ac.id]);
+		assert.strictEqual(await store.getSummary(story.id), undefined);
+		assert.strictEqual(await store.getSummary(ac.id), undefined);
+		assert.deepStrictEqual((await store.getDetail(other.id))!.links ?? [], []);
+		assert.strictEqual(writes, writesBefore + 1);
+
+		await assert.rejects(() => context.deleteTicket(story.id), /No ticket/);
+	});
+
+	test('a delete is refused while anything in the subtree has an environment', async () => {
+		const epic = await context.createTicket({ type: 'epic', title: 'Auth' });
+		const story = await context.createTicket({ parentId: epic.id, type: 'story', title: 'Sign in' });
+		const ctx = withEnvironments([handle(story.id)]);
+
+		await assert.rejects(() => ctx.deleteTicket(epic.id), new RegExp(`${story.id.replace('.', '\\.')} has an environment`));
+		assert.ok(await store.getSummary(epic.id));
+		assert.ok(await store.getSummary(story.id));
+	});
+
 	test('run_tests starts the batch and never awaits it; a refusal to start twice is not a failure', async () => {
 		const report = await context.runTests('EP-1');
 		assert.strictEqual(report.started, true);
@@ -311,6 +497,105 @@ suite('MCP context', () => {
 		assert.strictEqual(writes, 0, 'an environment operation is not a change to a ticket');
 	});
 
+	test('list_containers names each container without its project prefix, exit code only when it exited', async () => {
+		environments = fakeEnvironments([handle('ST-1.1', { status: 'error' })], { ok: true }, {
+			'ST-1.1': [
+				container('api', { state: 'exited', status: 'Exited (1) 12 seconds ago', exitCode: 1 }),
+				container('web')
+			]
+		});
+		context = bfastMcpContext({
+			store,
+			batches,
+			environments,
+			startScan: async () => ({ started: true, message: 'scan' })
+		});
+
+		assert.deepStrictEqual(await context.listContainers('ST-1.1'), [
+			{ service: 'api', name: 'api-1', state: 'exited', status: 'Exited (1) 12 seconds ago', exitCode: 1 },
+			{ service: 'web', name: 'web-1', state: 'running', status: 'Up 3 minutes' }
+		]);
+		await assert.rejects(() => context.listContainers('ST-2.2'), /No environment “ST-2\.2”/);
+	});
+
+	test('restart_container resolves the container before answering, then queues it by its full name', async () => {
+		environments = fakeEnvironments([handle('ST-1.1', { status: 'running' })], { ok: true }, {
+			'ST-1.1': [container('api'), container('web')]
+		});
+		context = bfastMcpContext({
+			store,
+			batches,
+			environments,
+			startScan: async () => ({ started: true, message: 'scan' })
+		});
+
+		// By service, and by the short name list_containers gives.
+		const byService = await context.restartContainer('ST-1.1', 'web');
+		assert.strictEqual(byService.started, true);
+		assert.match(byService.message, /Restarting web-1 in the ST-1\.1 environment/);
+		await context.restartContainer('ST-1.1', 'api-1');
+		assert.deepStrictEqual(environments.operations, [
+			'restart ST-1.1 bfast-st-1.1-web-1',
+			'restart ST-1.1 bfast-st-1.1-api-1'
+		]);
+
+		// A name that matches nothing is an error now, naming what does exist.
+		await assert.rejects(
+			() => context.restartContainer('ST-1.1', 'worker'),
+			/No container “worker” in environment ST-1\.1\. Its containers are: api-1, web-1\./
+		);
+		await assert.rejects(() => context.restartContainer('ST-2.2', 'web'), /No environment “ST-2\.2”/);
+		assert.strictEqual(environments.operations.length, 2);
+		assert.strictEqual(writes, 0, 'a restart is not a change to a ticket');
+	});
+
+	test('restart_container answers started: false for a container whose restart is already queued', async () => {
+		environments = fakeEnvironments([handle('ST-1.1', { status: 'starting' })], { ok: true }, {
+			'ST-1.1': [container('web')]
+		});
+		context = bfastMcpContext({
+			store,
+			batches,
+			environments,
+			startScan: async () => ({ started: true, message: 'scan' })
+		});
+
+		environments.pending.add('ST-1.1 bfast-st-1.1-web-1');
+		const again = await context.restartContainer('ST-1.1', 'web');
+		assert.strictEqual(again.started, false);
+		assert.match(again.message, /already queued/);
+		assert.deepStrictEqual(environments.operations, [], 'a retry does not bounce the container twice');
+	});
+
+	test('restart_container queues a name the listing does not show yet while a start is in flight', async () => {
+		// Mid-Start the listing is the stack mid-change: the store decides once
+		// the Start is done, rather than the client being told it is not running.
+		environments = fakeEnvironments([handle('ST-1.1', { status: 'starting' })], { ok: true }, {
+			'ST-1.1': []
+		});
+		context = bfastMcpContext({
+			store,
+			batches,
+			environments,
+			startScan: async () => ({ started: true, message: 'scan' })
+		});
+
+		const queued = await context.restartContainer('ST-1.1', 'web');
+		assert.strictEqual(queued.started, true);
+		assert.match(queued.message, /is starting; the restart of web is queued behind it/);
+		assert.deepStrictEqual(environments.operations, ['restart ST-1.1 web']);
+
+		// Settled, the same answer is an error the client reads at once.
+		environments = fakeEnvironments([handle('ST-1.1', { status: 'stopped' })], { ok: true }, { 'ST-1.1': [] });
+		context = bfastMcpContext({
+			store,
+			batches,
+			environments,
+			startScan: async () => ({ started: true, message: 'scan' })
+		});
+		await assert.rejects(() => context.restartContainer('ST-1.1', 'web'), /has no containers/);
+	});
+
 	test('a backend that is not available refuses a start or stop up front, but still lists', async () => {
 		environments = fakeEnvironments([handle('ST-1.1', { status: 'unknown' })], {
 			ok: false,
@@ -326,6 +611,7 @@ suite('MCP context', () => {
 		assert.strictEqual((await context.listEnvironments())[0].status, 'unknown');
 		await assert.rejects(() => context.startEnvironment('ST-1.1'), /Docker is not installed/);
 		await assert.rejects(() => context.stopEnvironment('ST-1.1'), /Docker is not installed/);
+		await assert.rejects(() => context.restartContainer('ST-1.1', 'web'), /Docker is not installed/);
 		assert.deepStrictEqual(environments.operations, []);
 	});
 	test('a design document is added, rewritten and read back, each write recorded on the ticket', async () => {

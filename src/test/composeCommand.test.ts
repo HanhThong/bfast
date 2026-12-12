@@ -7,6 +7,8 @@ import {
 	composeUpArgs,
 	composeVersionArgs,
 	dockerLogsArgs,
+	dockerRestartArgs,
+	dockerStartedAtArgs,
 	parseComposeLs,
 	parseComposePs,
 	stackStatusFromContainers
@@ -248,6 +250,27 @@ suite('BFAST container listing', () => {
 		// A tail of nothing is a real answer — "only what happens from now on" —
 		// and must reach docker as `0`, not be dropped as falsy.
 		assert.deepStrictEqual(dockerLogsArgs('abc123', 0).slice(2), ['--tail', '0', 'abc123']);
+		// After a restart the follow starts from a moment too: `--since` narrows
+		// the tail, or the tab would repeat what it already shows. The tail
+		// stays: without it the engine reads the whole log file from its start.
+		assert.deepStrictEqual(dockerLogsArgs('abc123', 1000, '2026-12-01T10:00:00.000Z'), [
+			'logs',
+			'--follow',
+			'--since',
+			'2026-12-01T10:00:00.000Z',
+			'--tail',
+			'1000',
+			'abc123'
+		]);
+		// The engine, by id — no compose file, no project, no cwd.
+		assert.deepStrictEqual(dockerRestartArgs('abc123'), ['restart', 'abc123']);
+		// When it started again, by the engine's own clock.
+		assert.deepStrictEqual(dockerStartedAtArgs('abc123'), [
+			'inspect',
+			'--format',
+			'{{.State.StartedAt}}',
+			'abc123'
+		]);
 	});
 
 	test('reads the newline-delimited objects compose writes today', () => {

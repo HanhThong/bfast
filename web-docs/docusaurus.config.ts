@@ -5,12 +5,24 @@ import type * as Preset from '@docusaurus/preset-classic';
 // This runs in Node.js - Don't use client-side code here (browser APIs, JSX...)
 
 const REPOSITORY = 'https://github.com/HanhThong/bfast';
+const BASE_URL = process.env.DOCS_BASE_URL || '/';
 
 const config: Config = {
   title: 'BFAST',
   tagline:
     'A ticket tracker that lives in your repository — epics, stories, acceptance criteria and test cases, inside VS Code.',
-  favicon: 'img/logo.svg',
+  // Google Search shows a site's icon only from a raster it can fetch: a square PNG whose side is a
+  // multiple of 48px, or /favicon.ico at the root, which it falls back to. An SVG alone left the
+  // results with the generic globe. So the PNG is the main icon, the SVG is offered beside it for
+  // browsers (sharp at any size), and static/favicon.ico answers the root path instead of a 404.
+  // The PNGs and the .ico are rendered from img/logo.svg — redo them when the logo changes.
+  favicon: 'img/favicon-96x96.png',
+  headTags: [
+    {tagName: 'link', attributes: {rel: 'icon', type: 'image/png', sizes: '48x48', href: `${BASE_URL}img/favicon-48x48.png`}},
+    {tagName: 'link', attributes: {rel: 'icon', type: 'image/png', sizes: '192x192', href: `${BASE_URL}img/favicon-192x192.png`}},
+    {tagName: 'link', attributes: {rel: 'icon', type: 'image/svg+xml', href: `${BASE_URL}img/logo.svg`}},
+    {tagName: 'link', attributes: {rel: 'apple-touch-icon', sizes: '180x180', href: `${BASE_URL}img/apple-touch-icon.png`}},
+  ],
 
   // Future flags, see https://docusaurus.io/docs/api/docusaurus-config#future
   future: {
@@ -21,7 +33,7 @@ const config: Config = {
   // variables, which the Docs workflow sets from the repository's Actions variables). They feed the
   // canonical links and the sitemap; a local build without them works the same.
   url: process.env.DOCS_URL || 'http://localhost:3000',
-  baseUrl: process.env.DOCS_BASE_URL || '/',
+  baseUrl: BASE_URL,
 
   onBrokenLinks: 'throw',
 

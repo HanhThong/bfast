@@ -3,10 +3,13 @@
 Pushing a version tag on a commit of `master` releases BFAST **and its documentation site together**:
 the [`release.yml`](.github/workflows/release.yml) workflow tests the tagged commit, builds
 `bfast-<version>.vsix`, deploys the documentation of that same commit to its Cloudflare Worker, and creates
-the GitHub Release with the VSIX attached. Nothing is published to the VS Code Marketplace.
+the GitHub Release with the VSIX attached, then publishes that same VSIX to the
+[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=HanhThong.bfast).
 
 The extension's tags are `v1.2.0`. A `docs-v1.2.1` tag releases the documentation alone — a correction
-between two extension versions ([web-docs/RELEASING.md](web-docs/RELEASING.md)).
+between two extension versions — and **Actions → Docs → Run workflow** builds and deploys it with no
+tag and no release at all, as a preview of any branch or, from `master`, to the live site
+([web-docs/RELEASING.md](web-docs/RELEASING.md#run-the-docs-pipeline-by-hand)).
 
 ## One-time setup
 
@@ -14,6 +17,33 @@ The documentation deploy needs the Cloudflare Worker, the `CLOUDFLARE_API_TOKEN`
 `CLOUDFLARE_ACCOUNT_ID` secrets and the `DOCS_URL` variable described in
 [web-docs/RELEASING.md §One-time setup](web-docs/RELEASING.md#one-time-setup). Without them a release
 stops at its first step, before anything is built.
+
+### Visual Studio Marketplace
+
+The Marketplace job signs in with **Trusted Publishing**: GitHub hands the job an OIDC token, and the
+Marketplace swaps it for a credential that lasts 15 minutes. No token or secret is stored in the
+repository. The Azure DevOps personal access tokens (`VSCE_PAT`) that `vsce` used to take were
+retired on 2026-12-01 and no longer publish.
+
+Done once, by an owner of the `HanhThong` publisher:
+
+1. Sign in at <https://marketplace.visualstudio.com/manage> with the Microsoft account that owns
+   the publisher, and open the **HanhThong** publisher.
+2. Open **Trusted Publishing**, expand **Create**, and fill in:
+
+   | Field | Value |
+   |---|---|
+   | Policy name | `Release workflow` |
+   | Repository owner | `HanhThong` (the GitHub login, exactly) |
+   | Repository | `bfast` (the name only) |
+   | Workflow | `release.yml` |
+   | Environment | *(empty)* — the job runs in no GitHub environment |
+
+3. **Create**. For a private repository the policy must be used within 48 hours: the first release
+   that publishes activates it. If none is due, create the policy just before tagging.
+
+Nothing changes in GitHub: the workflow already grants the job `id-token: write`. Renaming the
+repository, the workflow file or the GitHub owner breaks the policy until it is edited to match.
 
 ## Release a version
 
@@ -47,10 +77,15 @@ stops at its first step, before anything is built.
      the source code (zip and tar.gz) on its own. The notes are the version's `CHANGELOG.md` section (when there is one), an
      install line, the documentation's address, then the pull requests merged since the previous `v*` tag. A tag with a suffix is
      marked as a pre-release.
+   - **Visual Studio Marketplace** — the same VSIX, checksum checked, published with `vsce publish
+     --oidc`. The run's summary links the Marketplace page; the new version can take a few minutes
+     to show there. A pre-release (`1.3.0-rc.1`) is skipped: the Marketplace takes no version suffix.
 
 ## When a release fails
 
-A run that fails before the GitHub Release leaves none behind. If it failed at **GitHub Release**, the
+A run that fails before the GitHub Release leaves none behind. A run that fails at **Visual Studio
+Marketplace** leaves a complete GitHub Release: fix the Trusted Publishing policy and **Re-run failed
+jobs** — only the publish runs again, and a version already on the Marketplace is skipped, not an error. If it failed at **GitHub Release**, the
 documentation is already live for the new version; re-running deploys the same build again. Fix the cause, then **Re-run failed
 jobs** on the same run; no new tag is needed. If the fix needs a new commit, move the tag to it:
 

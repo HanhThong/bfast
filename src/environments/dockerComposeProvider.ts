@@ -25,6 +25,8 @@ import {
 	composeUpArgs,
 	composeVersionArgs,
 	dockerLogsArgs,
+	dockerRestartArgs,
+	dockerStartedAtArgs,
 	parseComposeLs,
 	parseComposePs,
 	stackStatusFromContainers
@@ -33,7 +35,9 @@ import type { EnvironmentContext } from './environmentContext';
 import {
 	EnvironmentCancelledError,
 	EnvironmentError,
+	containerDisplayName,
 	stackEnvironment,
+	type ContainerLogOptions,
 	type EnvironmentAvailability,
 	type EnvironmentContainer,
 	type EnvironmentDescriptor,
@@ -83,6 +87,8 @@ const PROBE_TIMEOUT_MS = 10_000;
  */
 export const START_IDLE_TIMEOUT_MS = 15 * 60_000;
 export const STOP_IDLE_TIMEOUT_MS = 2 * 60_000;
+/** A restart waits out the container's own stop timeout in silence: Start's window, not Stop's. */
+export const RESTART_IDLE_TIMEOUT_MS = START_IDLE_TIMEOUT_MS;
 const STATUS_IDLE_TIMEOUT_MS = 30_000;
 /** `docker compose ps` prints nothing until it exits, exactly like `compose ls`. */
 const CONTAINERS_IDLE_TIMEOUT_MS = 30_000;
@@ -291,14 +297,14 @@ export class DockerComposeProvider implements EnvironmentProvider {
 	logs(
 		env: EnvironmentDescriptor,
 		container: EnvironmentContainer,
-		options: { tail: number },
+		options: ContainerLogOptions,
 		onProgress?: EnvironmentProgressListener
 	): EnvironmentOperation {
 		const operation = new ComposeOperation(
 			async (track) => {
 				const child = this.runner({
 					executable: DOCKER_EXECUTABLE,
-					args: dockerLogsArgs(container.id, options.tail),
+					args: dockerLogsArgs(container.id, options.tail, options.since),
 					// A follow can run for days: nothing may accumulate here. The
 					// panel keeps its own bounded window and the engine keeps the
 					// rest — this cap exists only so a failure ("No such
@@ -314,6 +320,60 @@ export class DockerComposeProvider implements EnvironmentProvider {
 		);
 		this.live.add(operation);
 		return operation;
+	}
+
+	/**
+	 * `docker restart` on the container id. The engine stops the container
+	 * (SIGTERM, then SIGKILL after the container's own stop timeout — compose's
+	 * `stop_grace_period`, which may be minutes) and starts it again, and prints
+	 * nothing until both are done. So the silence window is Start's, not
+	 * Stop's: a service that drains for three minutes before it exits is a slow
+	 * restart, not a hung one. Cancelling kills only the CLI; the engine may
+	 * still finish the restart, which the next listing shows.
+	 */
+	restartContainer(
+		env: EnvironmentDescriptor,
+		container: EnvironmentContainer,
+		onProgress?: EnvironmentProgressListener
+	): EnvironmentOperation {
+		const operation = new ComposeOperation(
+			async (track) => {
+				onProgress?.({
+					kind: 'phase',
+					label: `Restarting container ${containerDisplayName(env, container)}`
+				});
+				const child = this.runner({
+					executable: DOCKER_EXECUTABLE,
+					args: dockerRestartArgs(container.id),
+					idleTimeoutMs: RESTART_IDLE_TIMEOUT_MS,
+					onOutput: (text, channel) => onProgress?.({ kind: 'output', text, channel })
+				});
+				track(child);
+				await child.completed;
+			},
+			() => this.live.delete(operation)
+		);
+		this.live.add(operation);
+		return operation;
+	}
+
+	/** `docker inspect` for the engine's StartedAt; `undefined` for anything it cannot read. */
+	async containerStartedAt(
+		_env: EnvironmentDescriptor,
+		container: EnvironmentContainer
+	): Promise<string | undefined> {
+		try {
+			const result = await this.runner({
+				executable: DOCKER_EXECUTABLE,
+				args: dockerStartedAtArgs(container.id),
+				idleTimeoutMs: CONTAINERS_IDLE_TIMEOUT_MS
+			}).completed;
+			const startedAt = result.stdout.trim();
+			// The engine's zero time is "never started".
+			return /^\d{4}-\d{2}-\d{2}T/.test(startedAt) && !startedAt.startsWith('0001-') ? startedAt : undefined;
+		} catch {
+			return undefined;
+		}
 	}
 
 	dispose(): void {

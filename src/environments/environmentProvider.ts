@@ -114,8 +114,8 @@ export interface EnvironmentContainer {
 }
 
 /**
- * What the sidebar shows. The transitional four mean an operation is in
- * flight; `error` is a failed last operation or a `partial` stack; `unknown`
+ * What the sidebar shows. The transitional five mean an operation is in
+ * flight — `restarting` is one container of the stack being restarted; `error` is a failed last operation or a `partial` stack; `unknown`
  * means the backend could not be queried (Docker not running, say).
  */
 export type EnvironmentStatus =
@@ -124,6 +124,7 @@ export type EnvironmentStatus =
 	| 'starting'
 	| 'running'
 	| 'stopping'
+	| 'restarting'
 	| 'deleting'
 	| 'error'
 	| 'unknown';
@@ -177,6 +178,8 @@ export type EnvironmentErrorCode =
 	| 'git-error'
 	/** An operation is already in flight for this environment. */
 	| 'busy'
+	/** A container named in a request is not part of the environment's stack. */
+	| 'not-found'
 	| 'cancelled'
 	| 'timeout'
 	/** The backend ran and reported a failure of its own. */
@@ -292,9 +295,35 @@ export interface EnvironmentProvider {
 	logs(
 		env: EnvironmentDescriptor,
 		container: EnvironmentContainer,
-		options: { tail: number },
+		options: ContainerLogOptions,
 		onProgress?: EnvironmentProgressListener
 	): EnvironmentOperation;
+
+	/**
+	 * Restarts one container of the stack **in place** — the same container,
+	 * the same id, its configuration as it was created. Not a recreate: a
+	 * changed compose file or image is Start's business, and a restart that
+	 * quietly rebuilt would be a second Start with a narrower name.
+	 *
+	 * Required, the `containers` reasoning: a provider that cannot do it says
+	 * so with `'not-implemented'`.
+	 */
+	restartContainer(
+		env: EnvironmentDescriptor,
+		container: EnvironmentContainer,
+		onProgress?: EnvironmentProgressListener
+	): EnvironmentOperation;
+
+	/**
+	 * When the container last started, by the backend's own clock (ISO 8601), or
+	 * `undefined` when it cannot say. Optional: the store asks it after a restart
+	 * for the `since` of the follow that resumes the log, and falls back to the
+	 * host's clock without it.
+	 */
+	containerStartedAt?(
+		env: EnvironmentDescriptor,
+		container: EnvironmentContainer
+	): Promise<string | undefined>;
 
 	/** Cancels every live operation. The provider owns its child processes. */
 	dispose(): void;
@@ -336,6 +365,68 @@ export function containerDisplayName(
 ): string {
 	const prefix = `${env.projectName}-`;
 	return container.name.startsWith(prefix) ? container.name.slice(prefix.length) : container.name;
+}
+
+/**
+ * How a `logs()` follow begins.
+ *
+ * `since` (ISO 8601) replaces `tail`: everything the container printed from
+ * that moment on, and nothing before. It is how a log tab picks up again after
+ * a restart — the container keeps its log across one, so a `tail` would repeat
+ * up to `logTail` lines the tab already shows, and the lines printed between
+ * the restart and the new follow are the startup a person restarted it to see.
+ */
+export interface ContainerLogOptions {
+	tail: number;
+	since?: string;
+}
+
+/**
+ * The one container of `containers` a request names — by its full name
+ * (`bfast-st-1-2-web-1`), by its name without the project prefix (`web-1`,
+ * what a log tab is titled with), or by its **service** (`web`) when exactly
+ * one container is an instance of it. A service scaled to several containers
+ * is refused rather than guessed at, naming the containers to choose from.
+ *
+ * Pure, so the sidebar, the MCP tools and the tests share one rule.
+ */
+export function resolveContainer(
+	env: EnvironmentDescriptor,
+	containers: readonly EnvironmentContainer[],
+	reference: string
+): EnvironmentContainer {
+	const wanted = reference.trim();
+	const byName = containers.find(
+		(container) =>
+			container.name === wanted || containerDisplayName(env, container) === wanted
+	);
+	if (byName) {
+		return byName;
+	}
+	const byService = containers.filter((container) => container.service === wanted);
+	if (byService.length === 1) {
+		return byService[0];
+	}
+	const label = environmentLabel(env.id);
+	if (byService.length > 1) {
+		throw new EnvironmentError(
+			'not-found',
+			`The service “${wanted}” has ${byService.length} containers in ${label}: ` +
+				`${byService.map((container) => containerDisplayName(env, container)).join(', ')}. ` +
+				'Name the one to restart.'
+		);
+	}
+	throw new EnvironmentError(
+		'not-found',
+		containers.length === 0
+			? `${capitalise(label)} has no containers — its stack is not running.`
+			: `No container “${wanted}” in ${label}. Its containers are: ` +
+				`${containers.map((container) => containerDisplayName(env, container)).join(', ')}.`
+	);
+}
+
+function capitalise(text: string): string {
+	return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /**

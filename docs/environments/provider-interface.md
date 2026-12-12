@@ -15,13 +15,14 @@ Two halves with a sharp line between them:
   master environment's `master.json` beside them), the per-environment operation queue,
   and the inventory the sidebar lists. It is provider-agnostic.
 - **`EnvironmentProvider`** owns everything about *running the stack* in an environment
-  that already exists: start, stop, destroy, reporting live status, and listing and
-  following its containers. It is technology-specific — Docker Compose today, Kubernetes
+  that already exists: start, stop, destroy, reporting live status, and listing,
+  following and restarting its containers. It is technology-specific — Docker Compose today, Kubernetes
   later.
 
 `containers()` and `logs()` are **reads**, and the store forwards them without putting
 them through the per-environment queue: listing what is running must not wait behind a
 fifteen-minute build, and neither changes anything there is a race to lose.
+`restartContainer()` is a **write**, and goes through the queue like Start and Stop.
 
 A provider is handed only the **descriptor** and must need nothing else:
 
@@ -113,9 +114,27 @@ interface EnvironmentProvider {
   logs(
     env: EnvironmentDescriptor,
     container: EnvironmentContainer,
-    options: { tail: number },
+    options: { tail: number; since?: string },   // `since` (ISO 8601) narrows the tail
     onProgress?: EnvironmentProgressListener
   ): EnvironmentOperation;
+
+  /** Restarts one container **in place** — the same container and id, its
+   *  configuration as created; an exited one is started. Never a recreate: a
+   *  changed compose file or image is Start's business. Required, the
+   *  containers() reasoning. */
+  restartContainer(
+    env: EnvironmentDescriptor,
+    container: EnvironmentContainer,
+    onProgress?: EnvironmentProgressListener
+  ): EnvironmentOperation;
+
+  /** When the container last started, by the backend's own clock (ISO 8601), or
+   *  undefined. Optional: the store asks it after a restart for the `since` of the
+   *  follow that resumes the log, and falls back to the host's clock without it. */
+  containerStartedAt?(
+    env: EnvironmentDescriptor,
+    container: EnvironmentContainer
+  ): Promise<string | undefined>;
 
   /** Cancels every live operation. The provider owns its child processes. */
   dispose(): void;
@@ -184,7 +203,7 @@ the sidebar sees anything:
 
 | Source | Sidebar status |
 |---|---|
-| An operation is queued or running for this environment | `creating` / `starting` / `stopping` / `deleting` |
+| An operation is queued or running for this environment | `creating` / `starting` / `stopping` / `restarting` / `deleting` |
 | The last operation failed (until a later one succeeds) | `error` + detail |
 | `running` | `running` |
 | `partial` (some services up, some not) | `error`, detail "some services are not running" |
@@ -201,7 +220,9 @@ At least one container running and every other one exited 0 is `running`; a non-
 
 - **Errors** are `EnvironmentError` with a code from `EnvironmentErrorCode`
   (`'not-installed' | 'not-implemented' | 'not-configured' | 'exists' | 'no-ports' |
-  'git-error' | 'busy' | 'cancelled' | 'timeout' | 'provider-error'`). A missing binary
+  'git-error' | 'busy' | 'not-found' | 'cancelled' | 'timeout' | 'provider-error'`).
+  `'not-found'` is a container a request named that the stack does not have; the store
+  records it as a refusal, not as the environment's failure. A missing binary
   (spawn `ENOENT`) is `'not-installed'` with an actionable message; never let a raw
   `Error` escape. Error messages must never interpolate the environment object — it may
   carry secrets in a future caller.
@@ -221,8 +242,9 @@ At least one container running and every other one exited 0 is `running`; a non-
   them — so `docker compose up --build` may build for an hour so long as it keeps
   streaming, and only silence stops it. A wall clock would kill exactly the slow first
   builds it was meant to protect. The windows: the availability probe ~10 seconds;
-  Start ~15 minutes; Stop/Destroy ~2 minutes; status and the container listing ~30
-  seconds. Exceeding one rejects with `'timeout'` — a provider with slower operations
+  Start and Restart ~15 minutes (a restart is silent while the container's own stop
+  timeout — compose's `stop_grace_period`, which may be minutes — runs out); Stop/Destroy
+  ~2 minutes; status, the container listing and the start time ~30 seconds. Exceeding one rejects with `'timeout'` — a provider with slower operations
   picks its own values but must map them to the same code. **`logs()` is the one
   exception and has no window at all**: a container that says nothing for an hour is a
   healthy container, not a hang, so the one signal the watchdog reads means the opposite
@@ -246,6 +268,6 @@ At least one container running and every other one exited 0 is `running`; a non-
 
 The stub in `src/environments/k8sProvider.ts` is the template for "registered but not
 implemented": availability says why, operations reject with `'not-implemented'`, statuses
-answer `'unknown'`, `containers()` rejects with the same code — which the sidebar renders
+answer `'unknown'`, `containers()` and `restartContainer()` reject with the same code — which the sidebar renders
 as a row saying so, never as an empty list — and nothing else in the feature knows the
 difference.

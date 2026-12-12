@@ -36,6 +36,9 @@ function keyOf(environmentId: string, containerName: string): string {
 	return `${environmentId}\n${containerName}`;
 }
 
+/** Why a follow ended when a restart of its container ended it. */
+const RESTARTED = 'the container was restarted';
+
 export class ContainerLogPanel {
 	public static readonly viewType = 'bfast.containerLog';
 
@@ -49,6 +52,11 @@ export class ContainerLogPanel {
 	private flushTimer: NodeJS.Timeout | undefined;
 	/** The webview has sent `containerLogReady`, so a post will land. */
 	private ready = false;
+	/**
+	 * A restart of this container is under way: the follow that ends now ended
+	 * because of it, and says so rather than "the container is gone".
+	 */
+	private restarting = false;
 	private disposed = false;
 
 	/**
@@ -82,6 +90,53 @@ export class ContainerLogPanel {
 			ContainerLogPanel.webviewOptions(extensionUri)
 		);
 		return new ContainerLogPanel(panel, extensionUri, environments, env, container);
+	}
+
+	/**
+	 * A restart of a container is about to be sent. The engine ends a
+	 * `docker logs --follow` the moment the container stops — well before the
+	 * restart returns — so the tab open on it is told now, and the stream that
+	 * ends next reads "the container was restarted" rather than "the container
+	 * is gone", which is what a removed container says.
+	 */
+	public static restarting(env: EnvironmentDescriptor, container: EnvironmentContainer): void {
+		for (const open of ContainerLogPanel.panels) {
+			if (open.key === keyOf(env.id, container.name)) {
+				open.restarting = true;
+			}
+		}
+	}
+
+	/** The restart failed: a stream that ends from now on ends for its own reasons again. */
+	public static restartFailed(env: EnvironmentDescriptor, container: EnvironmentContainer): void {
+		for (const open of ContainerLogPanel.panels) {
+			if (open.key === keyOf(env.id, container.name)) {
+				open.restarting = false;
+			}
+		}
+	}
+
+	/**
+	 * A container was restarted: the tab open on it, if there is one, follows
+	 * it again from the moment it started again (`since`, the engine's clock).
+	 *
+	 * Without this every restart would leave its tab reading "the stream
+	 * ended" — true, and exactly not what someone who restarted a service to
+	 * watch it come back up wants. `since` narrows the `logTail` lines: the
+	 * container keeps its log across a restart, and a tail alone would repeat
+	 * what the tab already shows. No tab open means nothing to do — a restart
+	 * never opens one.
+	 */
+	public static resume(
+		env: EnvironmentDescriptor,
+		container: EnvironmentContainer,
+		since: string
+	): void {
+		for (const open of ContainerLogPanel.panels) {
+			if (open.key === keyOf(env.id, container.name)) {
+				open.resumeFrom(env, container, since);
+			}
+		}
 	}
 
 	/**
@@ -230,8 +285,24 @@ export class ContainerLogPanel {
 		}
 	}
 
+	/**
+	 * Ends the follow the restart cut short — if its end has not already been
+	 * noticed — and starts the next one from `since`. The old stream's line
+	 * says why it ended, and the header that follows is the separator a
+	 * re-follow always gets.
+	 */
+	private resumeFrom(env: EnvironmentDescriptor, container: EnvironmentContainer, since: string): void {
+		this.env = env;
+		this.container = container;
+		this.restarting = false;
+		if (this.follow) {
+			this.ended(RESTARTED);
+		}
+		this.start(since);
+	}
+
 	/** Begins a follow and tells the webview one is beginning. */
-	private start(): void {
+	private start(since?: string): void {
 		if (this.disposed || !this.ready || this.follow) {
 			return;
 		}
@@ -254,17 +325,34 @@ export class ContainerLogPanel {
 			return;
 		}
 
-		const follow = this.environments.logs(this.env, this.container, (progress) => {
-			if (progress.kind === 'output') {
-				this.buffer.push(progress.text);
-			}
-		});
+		const follow = this.environments.logs(
+			this.env,
+			this.container,
+			(progress) => {
+				// A follow this tab has let go of — cancelled while its pipe was
+				// still draining — never writes into the one that replaced it.
+				if (progress.kind === 'output' && this.follow === follow) {
+					this.buffer.push(progress.text);
+				}
+			},
+			since
+		);
 		this.follow = follow;
 		this.flushTimer = setInterval(() => this.flush(), FLUSH_INTERVAL_MS);
 
+		// Only this follow may end this follow: after a restart the previous one
+		// settles late, and must not take the new one down with it.
 		follow.completed.then(
-			() => this.ended('the container is gone'),
-			(error: unknown) => this.ended(errorMessage(error, 'the stream stopped'))
+			() => {
+				if (this.follow === follow) {
+					this.ended(this.restarting ? RESTARTED : 'the container is gone');
+				}
+			},
+			(error: unknown) => {
+				if (this.follow === follow) {
+					this.ended(errorMessage(error, 'the stream stopped'));
+				}
+			}
 		);
 	}
 

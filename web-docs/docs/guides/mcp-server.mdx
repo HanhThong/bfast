@@ -142,18 +142,18 @@ A client sees only the tools of the functions you switched on.
 | Function | Checkbox in the form | Tools | Lets a client |
 |---|---|---|---|
 | `read` | Read tickets and their descriptions | `list_tickets`, `get_ticket` | Read the tree, and a ticket's description, history, metadata and links |
-| `write` | Create, rename and link tickets | `create_ticket`, `rename_ticket`, `link_tickets`, `unlink_tickets` | Create a ticket under a parent; rename one; link two tickets (blocks, relates to, duplicates, clones and their inverses) or remove a link |
+| `write` | Create and edit tickets | `create_ticket`, `rename_ticket`, `update_ticket_description`, `set_ticket_assignee`, `change_ticket_type`, `link_tickets`, `unlink_tickets` | Create a ticket under a parent; rename one, rewrite its description, set or clear its assignee, turn an epic into a story or back; link two tickets (blocks, relates to, duplicates, clones and their inverses) or remove a link |
+| `delete` | Delete tickets | `delete_ticket` | Delete a ticket and everything under it — see [Deleting tickets](#deleting-tickets) |
 | `designs` | Read and edit technical design documents | `list_designs`, `get_design`, `create_design`, `update_design` | Read, add and rewrite design documents on an epic or story |
 | `status` | Change a ticket's status | `set_ticket_status` | Move a ticket between `todo`, `in-progress`, `in-review`, `done`, `blocked` |
 | `tests` | Run tests | `run_tests`, `set_test_case_service` | Start a Run Tests batch for a ticket's subtree; assign a test case to a [service](./run-tests.mdx#services), or clear it |
 | `scan` | Run a code scan | `run_scan` | Start a scan of a ticket's environment, or of the workspace |
-| `environments` | Start and stop environments | `list_environments`, `start_environment`, `stop_environment` | List dev environments; start or stop one |
+| `environments` | Start and stop environments | `list_environments`, `start_environment`, `stop_environment`, `list_containers`, `restart_container` | List dev environments and their containers; start or stop one; restart one of its containers |
 | `settings` | Read and change test and environment settings | `get_settings`, `list_compose_services`, `update_environment_settings`, `update_test_settings`, `set_test_service`, `remove_test_service` | Read and change the environments and tests settings: compose files, port variables, the project test command, and the services |
 
 Things a client **cannot** do, by design:
 
-- delete a ticket,
-- delete or rename a design document,
+- delete a design document, or rename one,
 - create or delete an environment,
 - change settings while the server is open to the network.
 
@@ -172,6 +172,33 @@ Things a client **cannot** do, by design:
   shows it and removes both sides.
 - `update_design` replaces the whole document. Pass the `baseUpdatedAt` that `get_design`
   returned to have the write refused if the document changed in between.
+- `update_ticket_description` replaces the whole description — send all of it, in markdown, not
+  just the part that changed. Pass the `updatedAt` that `get_ticket` returned as `baseUpdatedAt`
+  to have the write refused if someone saved the ticket in between. The history records the old
+  and the new text, as it does for an edit on the board.
+- `set_ticket_assignee` takes any name; omit it, or send an empty string, to clear the assignee.
+- `change_ticket_type` turns an epic into a story or a story into an epic, like **Change Type to
+  Story / Epic** in the sidebar. The id changes in its prefix only (`ST-1.2` → `EP-1.2`) and the
+  answer carries the new one. It is refused for a top-level epic, for a ticket whose children the
+  new type cannot hold, and for a ticket that has an environment — delete the environment first.
+
+## Deleting tickets
+
+`delete_ticket` deletes a ticket and everything under it: its child tickets, design documents
+and images. Links other tickets held to it are removed from them. There is no confirmation
+dialog and no undo — only git can bring a deleted ticket back.
+
+So it sits in a function of its own, **Delete tickets** (`delete`), which is off by default and
+not included in **Create and edit tickets**. Switch it on only for a client you trust to delete,
+and commit your tracker before letting an agent loose on it.
+
+A delete is refused while the ticket, or any ticket under it, has an environment:
+
+```
+ST-1.2 has an environment. Delete it first (in the Environments section), then delete the ticket — nothing was deleted.
+```
+
+Delete the environment from the Environments section, then ask again.
 
 ## Changing settings over MCP
 
@@ -216,14 +243,34 @@ A service sent to `set_test_service` looks like this:
 
 ## Long-running tools answer at once
 
-`run_tests`, `run_scan`, `start_environment` and `stop_environment` **start** the work and
-return immediately. They do not wait for it to finish.
+`run_tests`, `run_scan`, `start_environment`, `stop_environment` and `restart_container`
+**start** the work and return immediately. They do not wait for it to finish.
 
-If the work is already running, the tool answers `started: false` with the reason rather than
-an error. A client that timed out and retried therefore never starts the same work twice.
+If the work is already running, `run_tests` and `run_scan` answer `started: false` with the
+reason rather than an error, and so does `restart_container` for a container whose restart is
+already queued — a client that timed out and retried never restarts it twice. A repeated
+`start_environment` or `stop_environment` is queued behind the first, which is harmless.
 
 To see the result, read the ticket again: a test run moves a test case's status, and a scan
-adds a history entry.
+adds a history entry. For environments, call `list_environments`; for a restarted container,
+`list_containers`.
+
+### Restarting a container
+
+`list_containers` takes an environment id (a ticket id, or `master`) and lists its
+containers with their service, name, state and Docker's status line. `restart_container`
+takes the same id and a `container`: its **service** (`web`) when the service runs one
+container, or the name `list_containers` gave (`web-1`). For example:
+
+```json
+{ "id": "ST-1.2", "container": "web" }
+```
+
+A name that matches nothing is an error listing the containers there are, and so is a
+service with several containers — name one of them. While the environment is `starting` (or
+in any other operation), a name the stack does not show yet is queued rather than refused,
+and checked once the operation is done. The container is restarted in place, not rebuilt; to
+pick up a changed compose file or image, call `start_environment`.
 
 ## Reach
 

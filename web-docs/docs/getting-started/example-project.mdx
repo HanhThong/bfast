@@ -1,0 +1,219 @@
+---
+title: Example project
+---
+
+# Example project: Quick Quiz
+
+**[Quick Quiz](https://github.com/HanhThong/bfast-demo-quiz)** is a small, complete app built
+to show every BFAST feature on real code. Clone it to see how a project can be set up for BFAST:
+its tickets, agents, environments, tests, code scan, coding agent and MCP server are all already
+configured and committed.
+
+This page shows the app, then walks through how each part of it is wired to BFAST. The last
+section explains how to run it yourself.
+
+## The app
+
+Teachers sign in to write quizzes. A quiz can be public or private, and a private quiz's 6-digit
+PIN is its password. Teachers can also see who took each quiz. Players need no account: they
+open a quiz, type a name and get their score as soon as they submit. A question can be formatted
+(bold, italic, underline, text size) and can carry an image. The interface is available in
+English, Vietnamese and Japanese.
+
+The home page lists the public quizzes by topic and has a box to join a private quiz by its PIN:
+
+![Quick Quiz's home page: a box to join a private quiz by PIN, then the public quizzes as cards filtered by topic](/img/screens/demo-home.png)
+
+A player answers every question, then submits. A question with several correct answers uses
+check boxes, and **Submit** stays disabled until every question is answered:
+
+![Playing a quiz: three questions, one with a single answer and one with several, and a disabled Submit button](/img/screens/demo-play.png)
+
+The result shows the score, then each question with the player's answer marked correct or
+wrong:
+
+![The result page: a score of 2 out of 3, then each question marked Correct or Wrong](/img/screens/demo-result.png)
+
+A signed-in teacher manages their quizzes from **My quizzes**. A private quiz shows its PIN,
+with buttons to copy it or change it:
+
+![My quizzes: counters for quizzes, private quizzes, submissions and questions, then one card per quiz](/img/screens/demo-my-quizzes.png)
+
+**Takers** lists everyone who submitted a quiz, with their score and how long they took:
+
+![The Takers page: each player's name, whether they were a guest, their score, when they submitted and how long they took](/img/screens/demo-takers.png)
+
+The app also works at phone width. Here is a question with formatted text and an image:
+
+![A quiz on a phone-width screen: a formatted question with an image of a circle, and its answers](/img/screens/demo-phone-formatted.png)
+
+## What is in the repository
+
+| Part | What it is |
+| --- | --- |
+| `services/api` | The API: NestJS, TypeORM and Postgres |
+| `services/web` | The web app: React, Vite, Redux Toolkit and i18next |
+| `e2e/` | Playwright browser tests, one test per test case, with a video and a trace of each run |
+| `docker-compose.yml`, `docker-compose.dev.yml` | The stack (Postgres, API, nginx) and its development override |
+| `.tracker/` | 150 tickets: 5 epics, 17 stories, 47 acceptance criteria and 81 test cases |
+| `.bfast/` | Agents and skills, Implement prompt templates, and the results of every test run |
+| `.vscode/bfast.json` | BFAST's settings |
+| `.mcp.json` | Connects Claude Code to BFAST's MCP server |
+| `DEMO.md` | A script for a 30-minute live demo of BFAST, scene by scene |
+
+## How the project is wired to BFAST
+
+Every connection below is either a field in `.vscode/bfast.json` or a convention in the code
+that BFAST relies on. To use BFAST with your own project, copy the parts you need.
+
+### Tickets
+
+`.tracker/` describes the whole app as tickets. Open any ticket to see how its parts fit
+together. A few to look at:
+
+- **EP-3 Playing a quiz** contains a **sub-epic**, *EP-3.3 Time limits*, and two
+  **journey test cases** (`TC-3.1`, `TC-3.2`) placed directly under the epic. Each journey tests
+  a path that runs through several stories.
+- **Design documents** sit beside their tickets: an entity-relationship diagram of the quiz data
+  on EP-2 (`ERD-1`), the PIN flow as a sequence diagram on ST-3.2 (`SEQ-1`), and a low level
+  design of scoring on EP-3 (`LLD-1`).
+- Every test case's id appears in the code: the test that proves `TC-3.1.4.1` is called
+  `TC-3.1.4.1 Scoring 3 of 5 shows 3/5 and marks 2 questions wrong`. This is how **Run Tests**
+  finds the test for a ticket (see [Tests](#tests) below).
+
+See [Tickets](../guides/tickets.mdx) and [Design documents](../guides/design-documents.mdx).
+
+### Agents and skills
+
+`.bfast/agents/` holds the five roles BFAST ships with, plus one the project added:
+**Security Reviewer**. It writes acceptance criteria from an attacker's point of view, such as
+"5 wrong PINs in a row from one client", with an exact number rather than a vague one.
+
+```md title=".bfast/agents/security-reviewer.md"
+---
+name: Security Reviewer
+description: Writes acceptance criteria for what an attacker would try, as rules a tester can run.
+types: ac
+---
+
+You are the security reviewer on this project, …
+```
+
+It writes only acceptance criteria (`types: ac`), using its own copy of the
+`write-acceptance-criterion` skill. On an acceptance criterion's board it is one of the agents
+the AI assistant offers. See [Agents and skills](../guides/agents-and-skills.mdx).
+
+### Environments
+
+The stack follows the [compose contract](../guides/compose-contract.mdx). Every host port
+comes from a variable, so BFAST can run one copy of the stack per story without the ports
+clashing:
+
+```json title=".vscode/bfast.json"
+"environments": {
+  "worktreesFolder": "~/bfast-worktrees",
+  "portVariables": ["WEB_PORT", "DB_PORT"],
+  "mainPort": "WEB_PORT",
+  "composeFile": "docker-compose.yml",
+  "composeOverrides": ["docker-compose.dev.yml"]
+}
+```
+
+- **`WEB_PORT`** is nginx, the stack's only way in. It serves the web app and forwards `/api`
+  to the API, so clicking the `WEB_PORT` row in the Environments section opens the whole app.
+- **`DB_PORT`** publishes Postgres on this machine only (`127.0.0.1`), for the API tests and
+  for generating database migrations.
+- The **development override** makes three changes: the API reloads when its source changes (so
+  an edit made by a coding agent after [Implement](../guides/implement.mdx) takes effect at
+  once), the database is published, and an empty database is seeded with a sample teacher and
+  three public quizzes (`SEED_DEMO=1`).
+
+The **master** environment runs this stack in the workspace folder itself, and the tests run
+against it. A story's environment runs the same stack in its own worktree, on its own ports.
+See [Environments](../guides/environments.mdx).
+
+### Tests
+
+Run Tests runs one command per test case. There are two kinds of test in this project, and the
+settings send each test case to the right one:
+
+```json title=".vscode/bfast.json"
+"tests": {
+  "command": "pnpm --dir e2e exec playwright test --grep \"{{id}} \"",
+  "evidence": "e2e/evidence/**/{{id}}.*",
+  "concurrency": 1,
+  "services": [
+    {
+      "id": "api", "name": "API", "folder": "services/api",
+      "e2e": {
+        "testCommand": "pnpm e2e -t \"{{id}} \"",
+        "compose": ["web", "api", "postgres"]
+      }
+    }
+  ]
+}
+```
+
+- **Browser tests (Playwright).** `{{id}}` becomes the test case's id. `--grep "TC-3.1.4.1 "`
+  runs only the test whose title starts with that id. The space after the id matters: without
+  it, `TC-3.1.1` would also match `TC-3.1.10`.
+- **API tests.** 50 test cases carry `service: api` in their `metadata.yaml` (set with
+  **Set Service…**). For those, BFAST first starts the `web`, `api` and `postgres` services of
+  the master environment, then runs the API service's own test command in `services/api`.
+- **Videos and traces.** A small Playwright reporter (`e2e/evidence-reporter.ts`) copies each
+  test's video and trace to `e2e/evidence/<id>.webm` and `<id>.zip`. The `evidence` setting picks
+  them up, and they appear on the board's **Tests** tab, where the trace opens inline. The reporter
+  empties that folder at the start of every run, which is why `concurrency` is `1`.
+- **Results are committed.** Each run is filed in `.bfast/test-results/<id>/`, so a teammate who
+  pulls the branch sees the same runs on the Tests tab.
+
+To record videos that a person can follow, put `E2E_SLOW=1 ` in front of the command. Each
+browser action then waits 700 ms and highlights the element it acts on. See
+[Run tests](../guides/run-tests.mdx).
+
+### Code quality
+
+`"scan": { "mode": "auto" }` lets BFAST deploy and set up its own SonarQube. The project's
+`sonar-project.properties` sets the project key and which folders are source code and which are
+tests. BFAST uses the file's values instead of its own defaults, so a scan from BFAST matches one
+from CI. See [Code quality](../guides/code-quality.mdx).
+
+### Implement and the MCP server
+
+- **`"implement": { "agent": "claude-code" }`**: **Implement** on a ticket opens Claude Code with
+  a prompt built from `.bfast/implement/`. This project's `rules.md` adds a step of its own: when
+  a change is visible in the web app, finish by running the `ui-reviewer` agent, which
+  screenshots every screen and fixes anything that does not match the design. See
+  [Implement](../guides/implement.mdx).
+- **`"mcp": { "enabled": true, "port": 17711, … }`** turns on every function, including
+  `delete` and `settings`, and `.mcp.json` is committed. Claude Code, opened in this repository,
+  can therefore read and change tickets, run tests and restart the master environment without any
+  setup. See [MCP server](../guides/mcp-server.mdx).
+
+## Try it yourself
+
+You need Docker, git, Node 24 or later, pnpm, and VS Code with BFAST installed.
+
+```bash
+git clone https://github.com/HanhThong/bfast-demo-quiz.git
+cd bfast-demo-quiz
+pnpm install
+pnpm --dir e2e exec playwright install --with-deps chromium
+code .
+```
+
+1. Click the **B** icon. The ticket tree appears, because the settings are already in the
+   repository.
+2. In **Environments**, click **Create Master Environment**, then **▷ Start Environment** on the
+   **Master** row. The first start builds the images and takes a few minutes.
+3. Click the `WEB_PORT` row to open the app. Sign in as `teacher@example.com` with the password
+   `password123`, or join the sample private quiz with the PIN `482913`.
+4. Right-click a story, for example **ST-3.1 Play a public quiz**, and choose **Run Tests**.
+   Then open its board's **Tests** tab to watch the videos.
+
+The sample account and PIN are published here, and they exist only because the development
+override seeds them. The production stack (`docker-compose.yml` alone) starts with an empty
+database.
+
+`DEMO.md` in the repository turns all of this into a seven-scene script, from an empty
+workspace to a feature built by Claude Code, tested, scanned and committed.

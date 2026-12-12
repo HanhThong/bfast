@@ -13,6 +13,7 @@ import type { TicketStore } from '../data/ticketStore';
 import {
 	EnvironmentCancelledError,
 	MASTER_ENVIRONMENT_ID,
+	containerDisplayName,
 	environmentLabel,
 	type EnvironmentContainer,
 	type EnvironmentDescriptor,
@@ -42,8 +43,18 @@ export interface EnvironmentServices {
 export function registerEnvironmentCommands(services: EnvironmentServices): vscode.Disposable[] {
 	const { environments, tickets, output, refresh, openContainerLog } = services;
 
-	/** One long store call under a cancellable notification. */
-	const operate = async (id: string, title: string, work: () => Promise<unknown>) => {
+	/**
+	 * One long store call under a cancellable notification. Its Cancel cancels
+	 * the environment's operations — unless `cancel` says what to cancel
+	 * instead, as a restart does: dropping a queued restart must not take the
+	 * Start it waits behind down with it.
+	 */
+	const operate = async (
+		id: string,
+		title: string,
+		work: () => Promise<unknown>,
+		cancel: () => void = () => environments.cancel(id)
+	) => {
 		try {
 			await vscode.window.withProgress(
 				{
@@ -52,7 +63,7 @@ export function registerEnvironmentCommands(services: EnvironmentServices): vsco
 					cancellable: true
 				},
 				async (_progress, token) => {
-					token.onCancellationRequested(() => environments.cancel(id));
+					token.onCancellationRequested(cancel);
 					await work();
 				}
 			);
@@ -316,6 +327,26 @@ export function registerEnvironmentCommands(services: EnvironmentServices): vsco
 				if (node?.kind === 'container') {
 					openContainerLog(node.environment, node.container);
 				}
+			}
+		),
+
+		vscode.commands.registerCommand(
+			'bfast.restartContainer',
+			async (node?: EnvironmentTreeNode) => {
+				// The menu's `when` makes anything but a container row unreachable.
+				if (node?.kind !== 'container' || !(await available())) {
+					return;
+				}
+				const { environment, container } = node;
+				// By its full name, which `resolveContainer` reads first — the row
+				// names one container, never "whichever instance of the service".
+				const cancellation = new AbortController();
+				void operate(
+					environment.id,
+					`BFAST: restarting ${containerDisplayName(environment, container)} in ${environmentLabel(environment.id)}…`,
+					() => environments.restartContainer(environment.id, container.name, cancellation.signal),
+					() => cancellation.abort()
+				);
 			}
 		),
 

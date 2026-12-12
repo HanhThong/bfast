@@ -2,10 +2,18 @@
 // allocated port, and below those a row per container of its stack.
 //
 // Modeled on `TicketTreeProvider`: `setConfigured` empties the tree so the
-// `viewsWelcome` entries can render, `refresh()` drops nothing but fires the
-// event (every read is already disk-derived via `EnvironmentStore.list()`),
-// and no `TreeItem.id` is set — as the ticket tree does while a filter is
-// active, so a row that comes back is new and takes its own collapsible state.
+// `viewsWelcome` entries can render, and no `TreeItem.id` is set — as the
+// ticket tree does while a filter is active, so a row that comes back is new
+// and takes its own collapsible state.
+//
+// Two ways to bring the rows up to date, and they are not the same thing.
+// `refresh()` is a gesture's: it drops what was shown and reads afresh, and
+// VS Code draws its progress bar while that read runs. `poll()` is the timer's:
+// it reads in the background and repaints **only when something changed**,
+// handing VS Code rows it already has. Every read here is a `docker compose`
+// call, which takes seconds when Docker Desktop has been idle — so a timer
+// that refreshed would flash the progress bar every ten seconds, and a slow
+// read would overlap the next tick and keep it on screen for good.
 
 import * as vscode from 'vscode';
 import type { TicketStore } from '../data/ticketStore';
@@ -32,6 +40,7 @@ const STATUS_LABEL: Record<EnvironmentStatus, string> = {
 	starting: 'Starting…',
 	running: 'Running',
 	stopping: 'Stopping…',
+	restarting: 'Restarting a container…',
 	deleting: 'Deleting…',
 	error: 'Error',
 	unknown: 'Unknown'
@@ -50,25 +59,112 @@ export class EnvironmentTreeProvider implements vscode.TreeDataProvider<Environm
 	/** Same mechanism as the ticket tree: empty while unconfigured, so the welcome view shows. */
 	private configured = false;
 
+	/**
+	 * What the rows were last read as: the environments, and the children of
+	 * each environment that was expanded. Served as it is until a `refresh()`
+	 * drops it or a `poll()` finds something different.
+	 */
+	private snapshot: Snapshot | undefined;
+	/** Moves on every `refresh()`, so a read that started before it never lands after it. */
+	private generation = 0;
+	/** The environments whose rows are open — the only ones a poll lists containers for. */
+	private readonly expanded = new Set<string>();
+	/** One poll at a time: a tick that lands while the last read is still running is dropped. */
+	private polling = false;
+
 	constructor(private readonly deps: EnvironmentTreeDeps) {}
 
 	async getChildren(node?: EnvironmentTreeNode): Promise<EnvironmentTreeNode[]> {
 		if (node) {
-			// A level at a time, the ticket tree's doctrine: the container
-			// listing costs a backend call, and only an **expanded** environment
-			// pays it — on this call and on every refresh while it stays open.
-			return node.kind === 'environment'
-				? [
-						...portNodes(node.environment),
-						...(await containerNodes(this.deps.environments, node.environment))
-					]
-				: [];
+			if (node.kind !== 'environment') {
+				return [];
+			}
+			// VS Code only asks for an environment's children when its row is
+			// open — including a row it re-opened on its own after a refresh,
+			// which fires no expand event.
+			this.expanded.add(node.environment.id);
+			const shown = this.snapshot?.children.get(node.environment.id);
+			if (shown) {
+				return shown;
+			}
+			const generation = this.generation;
+			const children = await this.readChildren(node.environment);
+			if (generation === this.generation) {
+				this.snapshot?.children.set(node.environment.id, children);
+			}
+			return children;
 		}
 
 		if (!this.configured) {
 			return [];
 		}
+		if (this.snapshot) {
+			return this.snapshot.roots;
+		}
+		const generation = this.generation;
+		const roots = await this.readRoots();
+		if (generation === this.generation) {
+			this.snapshot = { roots, children: new Map() };
+		}
+		return roots;
+	}
 
+	/** The view's collapse event: a closed row stops costing a container listing per poll. */
+	setExpanded(environmentId: string, expanded: boolean): void {
+		if (expanded) {
+			this.expanded.add(environmentId);
+		} else {
+			this.expanded.delete(environmentId);
+			this.snapshot?.children.delete(environmentId);
+		}
+	}
+
+	/**
+	 * The timer's read: the same rows `getChildren` would build, read in the
+	 * background, and the view told only when they differ from what it shows.
+	 * Never throws, and never runs twice at once.
+	 */
+	async poll(): Promise<void> {
+		if (this.polling || !this.configured) {
+			return;
+		}
+		this.polling = true;
+		const generation = this.generation;
+		try {
+			const roots = await this.readRoots();
+			const children = new Map<string, EnvironmentTreeNode[]>();
+			for (const root of roots) {
+				if (root.kind === 'environment' && this.expanded.has(root.environment.id)) {
+					children.set(root.environment.id, await this.readChildren(root.environment));
+				}
+			}
+			const next: Snapshot = { roots, children };
+			// A gesture refreshed meanwhile: its read is newer than this one.
+			if (generation !== this.generation || !this.configured) {
+				return;
+			}
+			if (this.snapshot && sameSnapshot(this.snapshot, next)) {
+				return;
+			}
+			this.snapshot = next;
+			this.onDidChangeTreeDataEmitter.fire();
+		} catch {
+			// A failed background read changes nothing on screen; the next tick tries again.
+		} finally {
+			this.polling = false;
+		}
+	}
+
+	private async readChildren(environment: EnvironmentHandle): Promise<EnvironmentTreeNode[]> {
+		// A level at a time, the ticket tree's doctrine: the container listing
+		// costs a backend call, and only an **expanded** environment pays it.
+		return [
+			...portNodes(environment),
+			...(await containerNodes(this.deps.environments, environment))
+		];
+	}
+
+	private async readRoots(): Promise<EnvironmentTreeNode[]> {
 		const environments = await this.deps.environments.list();
 		const titles = await this.ticketTitles(
 			environments.flatMap((environment) => (environment.ticketId ? [environment.ticketId] : []))
@@ -101,11 +197,19 @@ export class EnvironmentTreeProvider implements vscode.TreeDataProvider<Environm
 			return;
 		}
 		this.configured = configured;
+		this.drop();
 		this.onDidChangeTreeDataEmitter.fire();
 	}
 
+	/** Drops what is shown and reads it afresh — for a gesture, never for the timer (see `poll`). */
 	refresh(): void {
+		this.drop();
 		this.onDidChangeTreeDataEmitter.fire();
+	}
+
+	private drop(): void {
+		this.snapshot = undefined;
+		this.generation++;
 	}
 
 	dispose(): void {
@@ -133,6 +237,29 @@ export class EnvironmentTreeProvider implements vscode.TreeDataProvider<Environm
 		);
 		return titles;
 	}
+}
+
+interface Snapshot {
+	roots: EnvironmentTreeNode[];
+	children: Map<string, EnvironmentTreeNode[]>;
+}
+
+/**
+ * Whether a poll found what the view already shows. Compared as data — every
+ * node is plain JSON — and child lists only for the rows both reads opened, so
+ * a row opened after the poll began is not taken for a change.
+ */
+function sameSnapshot(shown: Snapshot, read: Snapshot): boolean {
+	if (JSON.stringify(shown.roots) !== JSON.stringify(read.roots)) {
+		return false;
+	}
+	for (const [id, children] of read.children) {
+		const before = shown.children.get(id);
+		if (before === undefined || JSON.stringify(before) !== JSON.stringify(children)) {
+			return false;
+		}
+	}
+	return true;
 }
 
 function environmentItem(node: {
@@ -318,7 +445,7 @@ function containerTooltip(
 			...(container.exitCode === undefined ? [] : [`- Exit code: ${container.exitCode}`]),
 			`- Container: \`${container.name}\``,
 			'',
-			'Click to open its log.'
+			'Click to open its log; right-click to restart it.'
 		].join('\n')
 	);
 }
@@ -337,6 +464,7 @@ function statusIcon(status: EnvironmentStatus): vscode.ThemeIcon {
 		case 'creating':
 		case 'starting':
 		case 'stopping':
+		case 'restarting':
 		case 'deleting':
 			return new vscode.ThemeIcon('sync~spin');
 		case 'running':

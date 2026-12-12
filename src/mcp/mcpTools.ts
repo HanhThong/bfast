@@ -52,8 +52,13 @@ export const MCP_FUNCTION_DESCRIPTIONS: readonly McpFunctionDescription[] = [
 	},
 	{
 		id: 'write',
-		label: 'Create, rename and link tickets',
-		hint: 'Writes into the tracker under your name, exactly as the board does — links included. Deleting is never offered.'
+		label: 'Create and edit tickets',
+		hint: 'Creates tickets and edits them — title, description, assignee, links, and turning an epic into a story or back — under your name, exactly as the board and the sidebar do. Deleting is a function of its own.'
+	},
+	{
+		id: 'delete',
+		label: 'Delete tickets',
+		hint: 'Deletes a ticket and everything under it, the way the sidebar’s Delete does — with no dialog to confirm it. Only git can bring a deleted ticket back, so switch it on only for a client you trust to delete.'
 	},
 	{
 		id: 'designs',
@@ -78,7 +83,7 @@ export const MCP_FUNCTION_DESCRIPTIONS: readonly McpFunctionDescription[] = [
 	{
 		id: 'environments',
 		label: 'Start and stop environments',
-		hint: 'Lists the dev environments and starts or stops one. Creating and deleting are never offered.'
+		hint: 'Lists the dev environments and their containers, starts or stops one, and restarts one of its containers. Creating and deleting are never offered.'
 	},
 	{
 		id: 'settings',
@@ -86,6 +91,9 @@ export const MCP_FUNCTION_DESCRIPTIONS: readonly McpFunctionDescription[] = [
 		hint: 'The environments and tests blocks of bfast.json, services included. Every command written here is a shell line Run Tests and Environments run on this machine — so changes are refused while the server is open to the network.'
 	}
 ];
+
+/** The two types `change_ticket_type` moves between — `convertibleTypes` in the tracker. */
+const CONVERTIBLE_TYPES = ['epic', 'story'] as const satisfies readonly TicketType[];
 
 const TICKET_ID: McpInputSchema['properties'][string] = {
 	type: 'string',
@@ -210,6 +218,97 @@ const TOOLS: readonly McpTool[] = [
 		},
 		run: async (context, args) => {
 			return context.renameTicket(requiredString(args, 'id'), requiredString(args, 'title'));
+		}
+	},
+	{
+		name: 'update_ticket_description',
+		group: 'write',
+		description:
+			'Replace a ticket’s description with a new one, in full — send the whole description in markdown, not a fragment. The ticket’s history records the old and the new text. Pass the updatedAt get_ticket answered as baseUpdatedAt to refuse overwriting a change made since. Sending the description it already has changes nothing.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				id: TICKET_ID,
+				description: {
+					type: 'string',
+					description: 'The complete new description, in markdown. An empty string clears it.'
+				},
+				baseUpdatedAt: {
+					type: 'string',
+					description:
+						'The updatedAt get_ticket answered. When given, the write is refused if the ticket changed since — someone else saved it. Omit to overwrite whatever is there.'
+				}
+			},
+			required: ['id', 'description'],
+			additionalProperties: false
+		},
+		run: async (context, args) => {
+			const description = optionalBody(args, 'description');
+			if (description === undefined) {
+				throw new McpToolCallError('“description” is required.');
+			}
+			return context.updateDescription({
+				id: requiredString(args, 'id'),
+				description,
+				...withKey('baseUpdatedAt', optionalString(args, 'baseUpdatedAt'))
+			});
+		}
+	},
+	{
+		name: 'set_ticket_assignee',
+		group: 'write',
+		description:
+			'Assign a ticket to someone, or clear its assignee. The name is free text — BFAST keeps no list of people. The change is recorded in the ticket’s history; assigning the person it already has changes nothing.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				id: TICKET_ID,
+				assignee: {
+					type: 'string',
+					description: 'Who the ticket is assigned to. Omit, or send an empty string, to clear it.'
+				}
+			},
+			required: ['id'],
+			additionalProperties: false
+		},
+		run: async (context, args) => {
+			return context.setAssignee(requiredString(args, 'id'), optionalString(args, 'assignee'));
+		}
+	},
+	{
+		name: 'change_ticket_type',
+		group: 'write',
+		description:
+			'Turn an epic into a story, or a story into an epic. The ticket keeps its title, description, status, history and design documents; its id changes in the prefix only (EP-1.2 becomes ST-1.2), and the answer carries the new id — use it from then on. Refused for a top-level epic, for a ticket that still holds children the new type cannot, and for a ticket that has an environment.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				id: { type: 'string', description: 'The epic or story’s full id — EP-1.2, ST-1.3.' },
+				type: { type: 'string', description: 'The type to turn it into.', enum: CONVERTIBLE_TYPES }
+			},
+			required: ['id', 'type'],
+			additionalProperties: false
+		},
+		run: async (context, args) => {
+			return context.changeType(
+				requiredString(args, 'id'),
+				requiredEnum(args, 'type', CONVERTIBLE_TYPES)
+			);
+		}
+	},
+	{
+		name: 'delete_ticket',
+		group: 'delete',
+		description:
+			'Delete a ticket and everything under it — its children, design documents and images. Links other tickets held to it are removed from them. There is no undo here; only git can bring it back. Answers which tickets were deleted.',
+		inputSchema: {
+			type: 'object',
+			properties: { id: TICKET_ID },
+			required: ['id'],
+			additionalProperties: false
+		},
+		run: async (context, args) => {
+			return context.deleteTicket(requiredString(args, 'id'));
 		}
 	},
 	{
@@ -503,6 +602,54 @@ const TOOLS: readonly McpTool[] = [
 		}
 	},
 	{
+		name: 'list_containers',
+		group: 'environments',
+		description:
+			'List the containers an environment’s stack is made of, exited ones included: each one’s service, its name, its state (running, exited, restarting…) and the backend’s own status line. An exited container with a non-zero exit code is the one that failed.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				id: {
+					type: 'string',
+					description: 'The environment’s id: the ticket it belongs to, or "master".'
+				}
+			},
+			required: ['id'],
+			additionalProperties: false
+		},
+		run: async (context, args) => {
+			return { containers: await context.listContainers(requiredString(args, 'id')) };
+		}
+	},
+	{
+		name: 'restart_container',
+		group: 'environments',
+		description:
+			'Restart one container of an environment’s stack in place — the same container, not rebuilt or recreated; a stopped one is started. Returns as soon as the restart has been asked for; call list_containers to see it come back. To pick up a changed compose file or image, start the environment instead.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				id: {
+					type: 'string',
+					description: 'The environment’s id: the ticket it belongs to, or "master".'
+				},
+				container: {
+					type: 'string',
+					description:
+						'The container, as list_containers names it: its service (e.g. "web") when the service has one container, or its name (e.g. "web-1").'
+				}
+			},
+			required: ['id', 'container'],
+			additionalProperties: false
+		},
+		run: async (context, args) => {
+			return context.restartContainer(
+				requiredString(args, 'id'),
+				requiredString(args, 'container')
+			);
+		}
+	},
+	{
 		name: 'get_settings',
 		group: 'settings',
 		description:
@@ -627,6 +774,18 @@ export interface McpEnvironmentInfo {
 	worktreePath?: string;
 }
 
+/** One container of an environment's stack, as a client sees it. */
+export interface McpContainerInfo {
+	/** The service it is an instance of. */
+	service: string;
+	/** Its name without the stack's project prefix — what `restart_container` takes. */
+	name: string;
+	state: string;
+	/** The backend's own words: `Up 3 minutes (healthy)`, `Exited (1) 12 seconds ago`. */
+	status: string;
+	exitCode?: number;
+}
+
 /** A design document as a client sees it: the file's frontmatter flattened, and its body. */
 export interface McpDesignSummary {
 	id: string;
@@ -677,6 +836,17 @@ export interface McpToolContext {
 		description?: string;
 	}): Promise<TicketSummary>;
 	renameTicket(id: string, title: string): Promise<TicketSummary>;
+	/** Answers the ticket as it now stands. */
+	updateDescription(request: {
+		id: string;
+		description: string;
+		baseUpdatedAt?: string;
+	}): Promise<unknown>;
+	/** `assignee` undefined clears it. */
+	setAssignee(id: string, assignee: string | undefined): Promise<TicketSummary>;
+	changeType(id: string, type: 'epic' | 'story'): Promise<TicketSummary>;
+	/** Answers the ids that went, the ticket's own first. */
+	deleteTicket(id: string): Promise<{ deleted: string[] }>;
 	/** Answers the ticket as it now stands, its links included. */
 	linkTickets(id: string, relation: LinkRelation, targetId: string): Promise<unknown>;
 	unlinkTickets(id: string, relation: LinkRelation, targetId: string): Promise<unknown>;
@@ -702,6 +872,8 @@ export interface McpToolContext {
 	listEnvironments(): Promise<McpEnvironmentInfo[]>;
 	startEnvironment(id: string): Promise<McpActionReport>;
 	stopEnvironment(id: string): Promise<McpActionReport>;
+	listContainers(id: string): Promise<McpContainerInfo[]>;
+	restartContainer(id: string, container: string): Promise<McpActionReport>;
 	/** `service` undefined clears the assignment. */
 	setTestCaseService(id: string, service: string | undefined): Promise<TicketSummary>;
 	getSettings(): Promise<unknown>;

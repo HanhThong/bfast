@@ -1,11 +1,13 @@
 name: Docs
 
 # The documentation site (web-docs/): checked and built on every change to it, and deployed to the Cloudflare Worker
-# that serves it as static assets (web-docs/wrangler.jsonc). On master and by hand the build is uploaded as a preview
-# version of the Worker, under an alias named after the branch (<branch>-<worker>.<subdomain>.workers.dev), and never
-# replaces what the site serves; a pull request's build is only checked, since its code is not reviewed yet.
+# that serves it as static assets (web-docs/wrangler.jsonc). On master the build is uploaded as a preview version of
+# the Worker, under an alias named after the branch (<branch>-<worker>.<subdomain>.workers.dev), and never replaces
+# what the site serves; a pull request's build is only checked, since its code is not reviewed yet.
+# It also runs on its own, by hand (Actions → Docs → Run workflow), with no tag and no release: a preview of any
+# branch, a build that is only checked, or — from master only — a deployment to production.
 # release.yml (an extension version) and docs-release.yml (a docs-only version) call this workflow to deploy to
-# production. web-docs/RELEASING.md is the guide.
+# production too. web-docs/RELEASING.md is the guide.
 on:
   pull_request:
     branches: [master]
@@ -36,14 +38,23 @@ on:
       url:
         description: The address of the deployment.
         value: ${{ jobs.site.outputs.url }}
-  # By hand (Actions → Docs → Run workflow) on a branch: the site checked, built and deployed as a preview of that branch.
+  # By hand (Actions → Docs → Run workflow), independent of any release. Production is refused on anything but master.
   workflow_dispatch:
+    inputs:
+      target:
+        description: Where the build goes — a preview of the branch, the live site (master only), or nowhere (check only).
+        type: choice
+        options: [preview, production, none]
+        default: preview
 
-# Only the latest commit counts: a newer push cancels the run of the one it replaces. A release runs under its tag's
-# ref, a group of its own, so a push to master never cancels it.
+# Only the latest commit counts: a newer push cancels the preview run of the one it replaces. A check-only run by hand
+# (`none`) has a group of its own, so it never cancels the preview a push is uploading and then deploys nothing.
+# Every production deployment — a release (v*, docs-v*) or one by hand, whatever its ref — shares one group and is never
+# cancelled halfway: a second one waits, so two `wrangler deploy`s never race for the live site. (GitHub keeps one
+# waiting run per group: a third that arrives while one waits replaces it, and is re-run by hand.)
 concurrency:
-  group: docs-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ (inputs.production || inputs.target == 'production') && 'docs-production' || format('docs-{0}-{1}', github.event.pull_request.number || github.ref, inputs.target == 'none' && 'check' || 'preview') }}
+  cancel-in-progress: ${{ !(inputs.production || inputs.target == 'production') }}
 
 # No step needs a secret before it deploys, so a pull request from a fork runs the same build.
 permissions:
@@ -65,12 +76,38 @@ jobs:
     outputs:
       url: ${{ steps.deploy.outputs.deployment-url }}
     env:
-      # A push to master, a run by hand, or a release. A pull request never deploys.
-      DEPLOY: ${{ inputs.deploy || github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+      # A push to master, a release, or a run by hand whose target is not `none`. A pull request never deploys.
+      DEPLOY: ${{ inputs.deploy || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.target != 'none') }}
+      # The live site: a release (`production` from release.yml / docs-release.yml) or a run by hand that asked for it.
+      PRODUCTION: ${{ inputs.production || inputs.target == 'production' }}
     defaults:
       run:
         working-directory: web-docs
     steps:
+      # A production deployment is checked before anything is built, the way docs-release.yml checks a tag. By hand
+      # only master may go live: a branch's docs are not reviewed yet.
+      - if: env.PRODUCTION == 'true'
+        name: Check a production deployment may run
+        working-directory: .
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DOCS_URL: ${{ vars.DOCS_URL }}
+          HAS_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ] && [ "$REF" != refs/heads/master ]; then
+            echo "::error title=Not master::Production is deployed from master only. Run the workflow on master, or pick the preview target for ${REF#refs/heads/}."
+            exit 1
+          fi
+          if [ -z "$DOCS_URL" ]; then
+            echo "::error title=DOCS_URL is not set::Set the repository variable DOCS_URL (Settings → Secrets and variables → Actions → Variables) to the site's address, then re-run."
+            exit 1
+          fi
+          if [ "$HAS_API_TOKEN" != true ] || [ "$HAS_ACCOUNT_ID" != true ]; then
+            echo "::error title=Cloudflare is not set up::Set the repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (Settings → Secrets and variables → Actions → Secrets), then re-run."
+            exit 1
+          fi
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
@@ -110,7 +147,6 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          PRODUCTION: ${{ inputs.production }}
           REF: ${{ github.ref_name }}
           DOCS_URL: ${{ vars.DOCS_URL }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
@@ -161,6 +197,6 @@ jobs:
             sleep 10
           done
           {
-            echo "### Docs deployment"
+            echo "### Docs deployment ($([ "$PRODUCTION" = true ] && echo production || echo preview))"
             echo "- $URL"
           } >> "$GITHUB_STEP_SUMMARY"

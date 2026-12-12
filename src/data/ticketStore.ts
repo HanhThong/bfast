@@ -190,6 +190,14 @@ export interface TicketWriter {
 	setService(id: string, service: string | undefined, note?: StatusChangeNote): Promise<TicketDetail>;
 
 	/**
+	 * Sets who the ticket is assigned to, or clears it with `undefined` (or a
+	 * blank name). One `changed — assignee` entry and an `updatedAt` bump — the
+	 * `setService` shape — and nothing at all when it already is that person.
+	 * A name holding a line break is refused: `metadata.yaml` is one line per key.
+	 */
+	setAssignee(id: string, assignee: string | undefined, note?: StatusChangeNote): Promise<TicketDetail>;
+
+	/**
 	 * Appends one history entry and nothing else — no status change, and no
 	 * `updatedAt` bump.
 	 *

@@ -2,15 +2,16 @@
 
 Expanding an environment in the **Environments** section lists the containers its stack is
 made of, beside the allocated ports it already listed. Clicking a container row opens that
-container's log in an editor tab, following live.
+container's log in an editor tab, following live; right-clicking it offers **Restart
+Container**.
 
 This document is the **specification** for that: what a row shows, what the tab does in
-every state a container can be in, and exactly what BFAST runs to find out. For what an
-environment *is*, see [README.md](README.md); for the seam the two new provider calls sit
+every state a container can be in, what a restart does, and exactly what BFAST runs. For
+what an environment *is*, see [README.md](README.md); for the seam the provider calls sit
 behind, see [provider-interface.md](provider-interface.md).
 
-It is a **read-only** view. There is no restart, no stop-one-service, no shell-inside —
-the Environments section's Start/Stop/Delete remain the only things that change a stack.
+Restart is the **one** thing a container row changes. There is no stop-one-service and no
+shell-inside — the stack as a whole is still Start/Stop/Delete on the environment.
 
 ## The container rows
 
@@ -37,13 +38,22 @@ restarting, **red for a non-zero exit or a dead container**, a hollow circle for
 exit or a merely created one. Finding which service broke an `error` environment is
 meant to be one expand and no reading.
 
-The list is **derived from the backend on every read**, never cached: Start recreates
-every container, and the rows that come back after it are the new containers with new
-ids. Nothing from the previous run survives in the view. The Environments section's own
-refresh — the 10-second poll while it is visible, and the explicit refresh after every
-command — is what repaints them, so the containers keep step with the environment status
+The list is **derived from the backend on every read**: Start recreates every container,
+and the rows that come back after it are the new containers with new ids. Nothing from the
+previous run survives in the view. The Environments section's own reads — the explicit
+refresh after every command, and the 10-second poll while it is visible and the window has
+focus — are what repaint them, so the containers keep step with the environment status
 above them rather than on a clock of their own. Only an **expanded** environment is
 queried: the listing costs one backend call, and a collapsed row must not pay it.
+
+The two reads are not the same. A **refresh** drops the rows and VS Code shows its
+progress bar while they are read again — right for a gesture, whose result the user is
+waiting for. A **poll** reads in the background, one at a time (a tick that lands while the
+last read is still running is dropped), and repaints only when the rows differ from what
+is shown; a poll that started before a refresh never lands after it. A `docker compose`
+call takes seconds once Docker Desktop has been idle, so a timer that refreshed flashed the
+progress bar every ten seconds and kept it on screen once a slow read overlapped the next
+tick. Showing the section again, or coming back to the window, polls at once.
 
 Containers are matched by the environment's own **project name** (`bfast-st-1-2`,
 `bfast-master-my-app`), which is unique per environment by construction — so an
@@ -136,6 +146,57 @@ worse than one that drops the middle:
 The backend still has everything — `docker logs` on the container id, with the tab's
 title telling you which — so nothing is lost, only not held in a webview.
 
+## Restarting a container
+
+A container row's inline button (↻) and its right-click menu both offer **Restart
+Container**. It restarts **that one container in place** — `docker restart` on its id — and
+nothing else in the stack:
+
+- **The same container, not a new one.** Its id, its volumes, its configuration and its log
+  are what they were; the process inside is stopped (SIGTERM, then SIGKILL after the
+  engine's stop timeout) and started again. A container that had **exited** is simply
+  started. Nothing is rebuilt and nothing is recreated, so a changed compose file or a
+  changed image is *not* picked up — that is **Start**, which recreates the whole stack.
+- **Queued like Start and Stop.** A restart goes through the environment's own operation
+  queue, so it can never land in the middle of a Stop and bring back a container the Stop
+  was taking down. While it runs the environment reads **`restarting`** (a spinner, like
+  the other operations), a notification says which container, and the "BFAST Environments"
+  output channel logs it.
+- **Its cancel is its own.** Cancelling the notification cancels that restart and nothing
+  else — never the Start or Stop it waits behind. A restart dropped while it still waits
+  its turn answers at once and records nothing, since it ran nothing. Once `docker restart`
+  is running, cancelling stops the command; the engine may still finish the restart, which
+  the next listing shows.
+- **Once at a time.** A second restart of a container whose restart is already queued or
+  running is refused ("already queued") rather than queued again: unlike a second Start, a
+  second restart is not harmless — it would bounce the container in the middle of the
+  startup the first one began.
+- **Named afresh when its turn comes.** The container is looked up again inside the queue,
+  because a Start ahead of it recreates every container under a new id — and a Stop removes
+  them. If it is no longer there the restart is refused with the containers that are, and
+  the refusal leaves the environment's status as it was: a stack a Stop took down reads
+  `stopped`, not `error`, because nothing was restarted.
+- **A failure is the environment's.** Like any operation, a restart that ran and failed
+  leaves the environment at `error` with the reason, until a later operation succeeds.
+- **An open log tab follows it back up.** The engine ends a log follow when its container
+  stops, partway through the restart. BFAST tells the tab a restart is under way before it
+  is sent, so the old stream ends with
+  `— The log stream ended: the container was restarted.` rather than "the container is
+  gone". When the restart succeeds the tab shows `— Following again…` and follows **from
+  the moment the container started again**, by the engine's own clock (`docker inspect`
+  `StartedAt`): what the container printed coming back up, and not the shutdown lines the
+  old stream already showed. The engine's clock, not the host's, because `--since` is
+  compared with the engine's timestamps and the two need not agree (a Docker Desktop or
+  colima VM, a remote docker context). A restart never opens a tab that was not open. The
+  same happens for a restart asked for over MCP — of this window: another VS Code window
+  (a worktree's, with its own MCP server) restarts through its own store, and a tab open
+  here only learns that its stream ended.
+
+The [MCP server](../mcp/README.md) offers the same restart as `restart_container`, beside
+`list_containers`. There a container may be named by its **service** (`web`) when the
+service has exactly one container, or by its name without the project prefix (`web-1`); a
+service scaled to several containers is refused, naming them, rather than guessed at.
+
 ## Privacy
 
 A stack prints whatever it prints: connection strings, tokens, environment dumps. This is
@@ -153,14 +214,22 @@ the right Docker without being told which.
 
 ## What BFAST runs
 
-Two commands, both added to the table in [docker-compose.md](docker-compose.md):
+Four commands, all in the table in [docker-compose.md](docker-compose.md):
 
 | Action | Command |
 |---|---|
 | Containers | `docker compose -p <project> ps --all --format json` |
-| Log | `docker logs --follow --tail <logTail> <container id>` |
+| Log | `docker logs --follow --tail <logTail> <container id>` — after a restart, `docker logs --follow --since <started at> --tail <logTail> <container id>` |
+| Restart | `docker restart <container id>` |
+| Started at | `docker inspect --format {{.State.StartedAt}} <container id>` — after a restart, the `--since` of the follow that resumes |
 
-Neither takes a `--file`, a working directory or the stack's environment variables — like
+After a restart `--tail` stays beside `--since`: without a positive tail the engine reads
+the container's whole log file from its first line and drops what is older than `since`,
+and a restart keeps the container's log. The tail is cut first and `since` filters what is
+left, so a restart that printed more than `logTail` lines before the follow began shows
+the last `logTail` of them.
+
+None takes a `--file`, a working directory or the stack's environment variables — like
 `compose ls`, they match containers by the project label the engine already holds. Three
 consequences, all wanted:
 
@@ -169,6 +238,8 @@ consequences, all wanted:
 - **`--all` includes exited containers**, which is where the reason for a failure is.
 - **`docker logs` reads the engine's own log store**, so a container that has exited still
   has a log to open, and opening it is instant.
+- **`docker restart` acts on the container the row names**, by id, so it works on the
+  stack a broken compose file left behind — and cannot recreate anything by accident.
 
 `docker compose ps --format json` is read forgivingly, the posture of every other reader in
 this codebase: newline-delimited objects (Compose v2.21 and later) and a single JSON array
@@ -197,9 +268,9 @@ to save one.
 ## Providers other than Docker Compose
 
 Listing containers is part of the `EnvironmentProvider` seam, not an optional extra bolted
-onto the Docker one: `containers()` and `logs()` are required members, so a new provider
+onto the Docker one: `containers()`, `logs()` and `restartContainer()` are required members, so a new provider
 cannot quietly ship without an answer, and the registry cannot forget to forward them. The
-Kubernetes stub answers both the way it answers everything else — `'not-implemented'` with
+Kubernetes stub answers all three the way it answers everything else — `'not-implemented'` with
 its reason — and that reason is what the row shows. Saying "not supported yet" where the
 containers would be is the honest answer; hiding the section would read as a feature that
 does not exist.
@@ -208,8 +279,8 @@ does not exist.
 
 Deliberately not here, and not to be added without a ticket that asks for it:
 
-- **Acting on a container** — restart, stop one service, exec a shell. This story is
-  `view` only; the stack's controls stay Start/Stop/Delete on the environment.
+- **Acting on a container beyond a restart** — stop one service, recreate one service,
+  exec a shell. The stack's controls stay Start/Stop/Delete on the environment.
 - **Changing the "BFAST Environments" output channel.** It is the operations log and
   remains untouched.
 - **Search, filter, download-to-file, or merging several containers into one stream.**

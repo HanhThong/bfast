@@ -14,6 +14,7 @@
 
 import type { TicketStatus, TicketSummary, TicketType } from '../data/types';
 import { TicketConflictError, type WritableTicketStore } from '../data/ticketStore';
+import { buildTree, findNode, type TicketNode } from '../data/ticketTree';
 import {
 	allowsDesigns,
 	ensureMermaidFence,
@@ -22,10 +23,17 @@ import {
 	type DesignSummary
 } from '../design/designDocument';
 import type { DesignStore } from '../design/designStore';
+import {
+	EnvironmentError,
+	containerDisplayName,
+	resolveContainer,
+	type EnvironmentHandle
+} from '../environments/environmentProvider';
 import type { EnvironmentStore } from '../environments/environmentStore';
 import type { TestBatches } from '../testing/testBatches';
 import type {
 	McpActionReport,
+	McpContainerInfo,
 	McpDesignDocument,
 	McpDesignStyle,
 	McpDesignSummary,
@@ -41,7 +49,14 @@ export const MCP_PROVENANCE = 'over the BFAST MCP server';
 /** What the tools need of the environment store — a `Pick`, so a test can hand in a literal. */
 export type McpEnvironments = Pick<
 	EnvironmentStore,
-	'list' | 'find' | 'start' | 'stop' | 'availability'
+	| 'list'
+	| 'find'
+	| 'start'
+	| 'stop'
+	| 'availability'
+	| 'containers'
+	| 'restartContainer'
+	| 'isRestartPending'
 >;
 
 /** What the design tools need of the design store — a `Pick`, the `McpEnvironments` idiom. */
@@ -71,6 +86,12 @@ export interface McpContextDeps {
 	 * only place the tools' *meaning* lives.
 	 */
 	startScan(ticketId: string | undefined): Promise<McpActionReport>;
+	/**
+	 * Called after a type change moved a ticket's id, so a board open on the
+	 * old id is reopened on the new one — the sidebar's Change Type does the
+	 * same. Optional: a test with no window has no board to move.
+	 */
+	onDidChangeId?(oldId: string, newId: string): Promise<void> | void;
 	/** Diagnostics, into the "BFAST MCP" channel. */
 	log?(line: string): void;
 	/**
@@ -143,6 +164,114 @@ export function bfastMcpContext(deps: McpContextDeps): McpToolContext {
 			});
 			deps.onDidWrite?.();
 			return renamed;
+		},
+
+		/**
+		 * The board's Save, for a client: `baseUpdatedAt` is the same conflict
+		 * token, and when the client sends none the value just read stands in,
+		 * so a save racing this one is still refused rather than clobbered. The
+		 * same text again is a non-event, the `updateDesign` rule.
+		 */
+		updateDescription: async (request) => {
+			const current = await deps.store.getDetail(request.id);
+			if (!current) {
+				throw new Error(`No ticket “${request.id}” in this workspace’s tracker.`);
+			}
+			if (request.baseUpdatedAt !== undefined && current.updatedAt !== request.baseUpdatedAt) {
+				throw staleTicket(request.id, current.updatedAt);
+			}
+			if (request.description === current.description) {
+				return current;
+			}
+			try {
+				const updated = await deps.store.updateDescription(
+					request.id,
+					request.description,
+					request.baseUpdatedAt ?? current.updatedAt,
+					{ comment: `Edited ${MCP_PROVENANCE}.` }
+				);
+				deps.onDidWrite?.();
+				return updated;
+			} catch (failure) {
+				if (failure instanceof TicketConflictError) {
+					throw staleTicket(request.id, (await deps.store.getDetail(request.id))?.updatedAt);
+				}
+				throw failure;
+			}
+		},
+
+		setAssignee: async (id, assignee) => {
+			const current = await deps.store.getSummary(id);
+			if (!current) {
+				throw new Error(`No ticket “${id}” in this workspace’s tracker.`);
+			}
+			if ((current.assignee ?? undefined) === assignee) {
+				return summaryOf(current);
+			}
+			const detail = await deps.store.setAssignee(id, assignee, {
+				comment: `Set ${MCP_PROVENANCE}.`
+			});
+			deps.onDidWrite?.();
+			return summaryOf(detail);
+		},
+
+		/**
+		 * The sidebar's Change Type without its dialog. Refused while the ticket
+		 * has an environment, for the sidebar's reason: its worktree, branch and
+		 * stack are named after the id. The store refuses what the hierarchy
+		 * forbids, and the same type again is its non-event.
+		 */
+		changeType: async (id, type) => {
+			const current = await deps.store.getSummary(id);
+			if (!current) {
+				throw new Error(`No ticket “${id}” in this workspace’s tracker.`);
+			}
+			if (current.type === type) {
+				return summaryOf(current);
+			}
+			if ((await deps.environments.find(id)) !== undefined) {
+				throw new Error(
+					`${id} has an environment, and its worktree, branch and stack are named after the id. ` +
+						'Delete the environment first (in the Environments section), then change the type.'
+				);
+			}
+			const changed = await deps.store.changeType(id, type, {
+				comment: `Changed ${MCP_PROVENANCE}.`
+			});
+			deps.onDidWrite?.();
+			if (changed.id !== id) {
+				await deps.onDidChangeId?.(id, changed.id);
+			}
+			return summaryOf(changed);
+		},
+
+		/**
+		 * The sidebar's Delete without its dialog — the `delete` function being
+		 * switched on is the consent. Refused while the ticket, or anything under
+		 * it, has an environment: deleting the ticket would leave a worktree and
+		 * a stack behind that name a ticket nobody can find any more.
+		 */
+		deleteTicket: async (id) => {
+			const summaries = await deps.store.listSummaries();
+			const node = findNode(buildTree(summaries), id);
+			if (!node) {
+				throw new Error(`No ticket “${id}” in this workspace’s tracker.`);
+			}
+			const deleted = subtreeIds(node);
+			const inside = new Set(deleted);
+			const blocking = (await deps.environments.list())
+				.map((environment) => environment.ticketId)
+				.filter((ticketId): ticketId is string => ticketId !== undefined && inside.has(ticketId));
+			if (blocking.length > 0) {
+				throw new Error(
+					`${blocking.join(', ')} ${blocking.length === 1 ? 'has' : 'have'} an environment. ` +
+						'Delete it first (in the Environments section), then delete the ticket — nothing was deleted.'
+				);
+			}
+			await deps.store.deleteTicket(id);
+			deps.log?.(`Deleted ${id} (${deleted.length} ticket${deleted.length === 1 ? '' : 's'}) ${MCP_PROVENANCE}.`);
+			deps.onDidWrite?.();
+			return { deleted };
 		},
 
 		linkTickets: async (id, relation, targetId) => {
@@ -325,8 +454,104 @@ export function bfastMcpContext(deps: McpContextDeps): McpToolContext {
 			operate(deps, id, 'start', (environmentId) => deps.environments.start(environmentId)),
 
 		stopEnvironment: (id) =>
-			operate(deps, id, 'stop', (environmentId) => deps.environments.stop(environmentId))
+			operate(deps, id, 'stop', (environmentId) => deps.environments.stop(environmentId)),
+
+		listContainers: async (id) => {
+			const handle = await environmentFor(deps, id);
+			const containers = await deps.environments.containers(handle);
+			return containers.map(
+				(container): McpContainerInfo => ({
+					service: container.service,
+					name: containerDisplayName(handle, container),
+					state: container.state,
+					status: container.status,
+					...(container.exitCode === undefined ? {} : { exitCode: container.exitCode })
+				})
+			);
+		},
+
+		/**
+		 * The container is resolved **before** answering, so a name that matches
+		 * nothing — or a scaled service that matches several — is an error the
+		 * client reads now, not a log line it never sees. The restart itself is
+		 * queued behind whatever the environment is already doing, which can be
+		 * a minutes-long Start, so it is started and answered at once like the
+		 * rest; the store resolves the name again inside the queue.
+		 *
+		 * Two exceptions. While an operation is in flight the listing is the
+		 * stack mid-change — a Start creating or recreating its containers — so a
+		 * name it does not show yet is queued as asked rather than refused, and
+		 * the store decides once the Start is done. And a restart of the same
+		 * container already queued answers `started: false`: unlike a second
+		 * Start, a second restart is not harmless, and a client that retried must
+		 * not bounce the container twice.
+		 */
+		restartContainer: async (id, container) => {
+			await requireAvailable(deps);
+			const handle = await environmentFor(deps, id);
+			let reference: string;
+			let name: string;
+			try {
+				const target = resolveContainer(handle, await deps.environments.containers(handle), container);
+				reference = target.name;
+				name = containerDisplayName(handle, target);
+			} catch (error) {
+				if (!(isNotFound(error) && IN_FLIGHT.has(handle.status))) {
+					throw error;
+				}
+				reference = container.trim();
+				name = reference;
+			}
+
+			if (deps.environments.isRestartPending(id, reference)) {
+				return {
+					started: false,
+					message: `A restart of ${name} in the ${id} environment is already queued; it was not queued again. Call list_containers to see it come back.`
+				};
+			}
+
+			void deps.environments.restartContainer(id, reference).catch((failure: unknown) => {
+				deps.log?.(`— Restart of ${name} in ${id} failed: ${errorMessage(failure)}`);
+			});
+
+			return {
+				started: true,
+				message:
+					handle.status === 'running' || handle.status === 'stopped' || handle.status === 'error'
+						? `Restarting ${name} in the ${id} environment. Call list_containers to see it running again.`
+						: `The ${id} environment is ${handle.status}; the restart of ${name} is queued behind it. Call list_containers to see it running again.`
+			};
+		}
 	};
+}
+
+/** The statuses of an environment with an operation queued or running. */
+const IN_FLIGHT: ReadonlySet<string> = new Set(['creating', 'starting', 'stopping', 'restarting', 'deleting']);
+
+function isNotFound(error: unknown): boolean {
+	return error instanceof EnvironmentError && error.code === 'not-found';
+}
+
+/** Refuses up front when the backend is missing, rather than appearing to begin. */
+async function requireAvailable(deps: McpContextDeps): Promise<void> {
+	const availability = await deps.environments.availability();
+	if (!availability.ok) {
+		throw new Error(
+			availability.message ??
+				'The environments backend is not available in this workspace, so nothing can be started or stopped.'
+		);
+	}
+}
+
+/** The environment `id` names, or an error that says how to find the right one. */
+async function environmentFor(deps: McpContextDeps, id: string): Promise<EnvironmentHandle> {
+	const handle = await deps.environments.find(id);
+	if (!handle) {
+		throw new Error(
+			`No environment “${id}”. Call list_environments to see which ones exist; BFAST does not create one over MCP.`
+		);
+	}
+	return handle;
 }
 
 /**
@@ -347,20 +572,8 @@ async function operate(
 	verb: 'start' | 'stop',
 	run: (id: string) => Promise<void>
 ): Promise<McpActionReport> {
-	const availability = await deps.environments.availability();
-	if (!availability.ok) {
-		throw new Error(
-			availability.message ??
-				'The environments backend is not available in this workspace, so nothing can be started or stopped.'
-		);
-	}
-
-	const handle = await deps.environments.find(id);
-	if (!handle) {
-		throw new Error(
-			`No environment “${id}”. Call list_environments to see which ones exist; BFAST does not create one over MCP.`
-		);
-	}
+	await requireAvailable(deps);
+	await environmentFor(deps, id);
 
 	void run(id).catch((failure: unknown) => {
 		deps.log?.(
@@ -396,6 +609,17 @@ async function designTicket(
 		);
 	}
 	return { designs: deps.designs, ticket };
+}
+
+function staleTicket(id: string, updatedAt: string | undefined): Error {
+	return new Error(
+		`${id} changed since it was read${updatedAt ? ` (it is now at ${updatedAt})` : ''}, so nothing was written. Read it again with get_ticket, apply the change to what is there now, and send that.`
+	);
+}
+
+/** The ticket's own id first, then everything under it, depth first. */
+function subtreeIds(node: TicketNode): string[] {
+	return [node.ticket.id, ...node.children.flatMap(subtreeIds)];
 }
 
 function staleDesign(designId: string, updatedAt: string | undefined): Error {

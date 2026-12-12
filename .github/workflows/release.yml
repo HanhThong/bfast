@@ -4,12 +4,15 @@ name: Release
 # extension and its documentation together: the tag is checked against package.json, the whole test suite runs on the
 # tagged commit, the VSIX is built, the documentation site of that same commit is deployed to its Cloudflare Worker
 # (docs.yml — production, or a preview version for a pre-release), and only then is the GitHub Release created with the VSIX
-# and its checksum attached. GitHub attaches the source code (zip and tar.gz) to every release on its own. A run that
-# fails before the release leaves none behind and can be re-run for the same tag. A docs-only fix between two
-# extension versions is a docs-v* tag, released by docs-release.yml. RELEASING.md is the guide.
+# and its checksum attached. GitHub attaches the source code (zip and tar.gz) to every release on its own. Last, that
+# same VSIX is published to the Visual Studio Marketplace (a full release only: the Marketplace takes no version
+# suffix). A run that fails before the release leaves none behind and can be re-run for the same tag. A docs-only fix
+# between two extension versions is a docs-v* tag, released by docs-release.yml. RELEASING.md is the guide.
 #
 # Settings it needs: the repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, and the repository's
-# Actions variable DOCS_URL (web-docs/RELEASING.md §One-time setup).
+# Actions variable DOCS_URL (web-docs/RELEASING.md §One-time setup); and, for the Marketplace, a Trusted Publishing
+# policy on the publisher naming this repository and this workflow (RELEASING.md §One-time setup). No Marketplace
+# token is stored anywhere: GitHub's OIDC token is exchanged for a 15-minute Marketplace credential at publish time.
 on:
   push:
     tags: ['v[0-9]*']
@@ -190,3 +193,52 @@ jobs:
           fi
           gh release create "$TAG" "$vsix" "$vsix.sha256" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "BFAST $TAG" --notes "$notes" --generate-notes "${flags[@]}"
+
+  # The VSIX the GitHub Release carries, byte for byte, published to the Visual Studio Marketplace — after the Release,
+  # so a Marketplace failure leaves a complete GitHub Release behind and "Re-run failed jobs" retries this job alone.
+  # A pre-release is not published: the Marketplace refuses a version with a suffix (1.3.0-rc.1).
+  marketplace:
+    name: Visual Studio Marketplace
+    needs: [version, release]
+    if: needs.version.outputs.prerelease != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # id-token: write lets the job ask GitHub for the OIDC token the Marketplace's Trusted Publishing policy trusts.
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VSIX: bfast-${{ needs.version.outputs.version }}.vsix
+    steps:
+      # Only the manifest and the lockfile: vsce is a pinned devDependency, so the tool that holds this job's OIDC token
+      # — and every package under it — is the exact tree the lockfile names, never whatever npm resolves on the day.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            package.json
+            package-lock.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      # --ignore-scripts: nothing installed here runs code before the publish does.
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix
+      # Trusted Publishing (`--oidc`): no secret, the policy on the publisher names this repository and release.yml.
+      # The Azure DevOps personal access tokens vsce used to take were retired on 2026-12-01. --skip-duplicate makes a
+      # re-run of a version already on the Marketplace a success rather than a failure.
+      - name: Publish the VSIX
+        run: |
+          sha256sum -c "$VSIX.sha256"
+          if ! npx --no-install vsce publish --packagePath "$VSIX" --skip-duplicate --oidc; then
+            echo "::error title=Marketplace publish failed::Check the publisher's Trusted Publishing policy names owner ${GITHUB_REPOSITORY%%/*}, repository ${GITHUB_REPOSITORY#*/}, workflow release.yml and no environment (RELEASING.md §One-time setup), then Re-run failed jobs."
+            exit 1
+          fi
+          publisher=$(unzip -p "$VSIX" extension/package.json | node -e 'const p=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(p.publisher+"."+p.name)')
+          {
+            echo "### Visual Studio Marketplace"
+            echo "- \`$VSIX\` → https://marketplace.visualstudio.com/items?itemName=$publisher"
+          } >> "$GITHUB_STEP_SUMMARY"
