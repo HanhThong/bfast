@@ -6,6 +6,8 @@ import type { SessionStore } from '../ai/aiSessions';
 import type { WritableTicketStore } from '../data/ticketStore';
 import type { DesignStyle } from '../design/designDocument';
 import type { DesignStore } from '../design/designStore';
+import type { UiReferences } from '../design/uiDesign';
+import type { UiDraftStore } from '../design/uiDraftStore';
 import type { AiSettings } from '../settings/aiSettings';
 import type { TestsSettings } from '../settings/testsSettings';
 import type { TestBatches } from '../testing/testBatches';
@@ -48,6 +50,18 @@ export interface DesignBoardServices {
 	 * Asynchronous: a style is declared by a design skill, and skills are files.
 	 */
 	styles: () => Promise<DesignStyle[]>;
+	/**
+	 * The HTML styles' half (UI Design): drafts and what a run is shown.
+	 * Optional the way `designs` is — without it a page style still lists its
+	 * documents, and the tab says pages cannot be drawn here.
+	 */
+	pages?: PageBoardServices;
+}
+
+export interface PageBoardServices {
+	drafts: UiDraftStore;
+	/** Earlier pages, the ticket's other documents, the environment — gathered at run time. */
+	references: (ticketId: string, designId: string) => Promise<UiReferences>;
 }
 
 export interface AiBoardServices {

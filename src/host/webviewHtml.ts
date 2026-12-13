@@ -34,6 +34,9 @@ export function renderWebviewHtml(
 		// not serve, posted by the host and wrapped in a Blob by the webview.
 		`media-src ${webview.cspSource} blob:`,
 		`font-src ${webview.cspSource}`,
+		// No `frame-src`: a UI design's page is a `srcdoc` frame, which this
+		// policy does not gate — it inherits it instead, nonce and all
+		// (`withScriptNonce` in `design/uiDesign.ts`).
 		`style-src ${webview.cspSource} 'unsafe-inline'`,
 		`script-src 'nonce-${nonce}'`
 	].join('; ');

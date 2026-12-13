@@ -41,6 +41,7 @@ import {
 	validateScanSettings,
 	type ScanSettings
 } from './scanSettings';
+import { parseSettingsVersion } from './settingsVersion';
 import {
 	normalizeTestsSettings,
 	parseTestsSettings,
@@ -49,6 +50,14 @@ import {
 } from './testsSettings';
 
 export interface BfastSettings {
+	/**
+	 * Which shape of BFAST workspace this file belongs to — `settingsVersion.ts`.
+	 * Absent means `0.1.0`, the shape every file written before the field
+	 * existed has. Owned by the host: a new file is written at the current
+	 * version, an older one is upgraded when it is read, and the settings form
+	 * never sets it.
+	 */
+	version?: string;
 	/** Workspace-relative folder holding the tracker store. */
 	trackerFolder: string;
 	/** Name stamped as the author on ticket history entries. */
@@ -126,7 +135,7 @@ export interface SettingsBlock<T> {
 }
 
 /** The optional blocks: every key of `BfastSettings` that is not a top-level field. */
-export type SettingsBlockKey = Exclude<keyof BfastSettings, 'trackerFolder' | 'userName'>;
+export type SettingsBlockKey = Exclude<keyof BfastSettings, 'version' | 'trackerFolder' | 'userName'>;
 
 /**
  * Every optional block, in the order they are written to the file.
@@ -201,8 +210,10 @@ export function parseSettings(raw: unknown): BfastSettings {
 			: DEFAULT_TRACKER_FOLDER;
 
 	const userName = typeof source.userName === 'string' ? source.userName.trim() : '';
+	const version = parseSettingsVersion(source.version);
 
 	return {
+		...(version ? { version } : {}),
 		trackerFolder,
 		userName,
 		...blocks((key) => SETTINGS_BLOCKS[key].parse(source[key]) as BfastSettings[typeof key])
@@ -281,7 +292,11 @@ export function isValid(settings: BfastSettings): boolean {
  * unchanged for workspaces that never use it.
  */
 export function normalizeSettings(settings: BfastSettings): BfastSettings {
+	const version = parseSettingsVersion(settings.version);
 	return {
+		// First in the file, and only when known: a file without one stays
+		// without one until the host upgrades it.
+		...(version ? { version } : {}),
 		trackerFolder: normalizeTrackerFolder(settings.trackerFolder),
 		userName: settings.userName.trim(),
 		...blocks(

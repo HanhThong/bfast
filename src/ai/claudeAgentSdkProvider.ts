@@ -15,6 +15,8 @@ import { agentEnvironment, type AiContext } from './aiContext';
 import {
 	AiCancelledError,
 	AiError,
+	missingSession,
+	sessionNotFound,
 	type AiAvailability,
 	type AiProgressListener,
 	type AiProvider,
@@ -154,11 +156,34 @@ export class ClaudeAgentSdkProvider implements AiProvider {
 
 		const { query } = await this.load();
 		const stream = new AgentStream();
+		// Kept only to tell a resume whose conversation is gone from any other
+		// failure — the CLI underneath says so on stderr and nowhere else.
+		let stderr = '';
+		const options: SdkOptions = {
+			...this.options(request, controller, credentials),
+			stderr: (data: string) => {
+				stderr = (stderr + data).slice(-4000);
+			}
+		};
 
-		for await (const message of query({
-			prompt: request.prompt,
-			options: this.options(request, controller, credentials)
-		})) {
+		try {
+			return await this.consume(query({ prompt: request.prompt, options }), stream, controller, watchdog, onProgress);
+		} catch (failure) {
+			if (request.resumeSessionId && !(failure instanceof AiCancelledError) && missingSession(stderr)) {
+				throw sessionNotFound(failure);
+			}
+			throw failure;
+		}
+	}
+
+	private async consume(
+		messages: AsyncIterable<unknown>,
+		stream: AgentStream,
+		controller: AbortController,
+		watchdog: IdleWatchdog,
+		onProgress: AiProgressListener | undefined
+	): Promise<AiResult> {
+		for await (const message of messages) {
 			// Every message counts, including the ones the mapper ignores: the
 			// watchdog asks whether anything is happening, not whether it was
 			// interesting. `thinking_tokens` arrives here too, so a run that is only
@@ -218,7 +243,12 @@ export class ClaudeAgentSdkProvider implements AiProvider {
 			...(request.model ? { model: request.model } : {}),
 			// Continue the conversation that id names. `persistSession` is left at
 			// its default (on) — it is what makes a later resume possible at all.
-			...(request.resumeSessionId ? { resume: request.resumeSessionId } : {}),
+			...(request.resumeSessionId
+				? { resume: request.resumeSessionId, ...(request.forkSession ? { forkSession: true } : {}) }
+				: {}),
+			...(request.additionalDirectories?.length
+				? { additionalDirectories: [...request.additionalDirectories] }
+				: {}),
 			abortController: controller,
 
 			// The only path credentials take to the child. Never `process.env.X = …`:

@@ -2,15 +2,17 @@
 // the window's run slots, and the commands that manage credentials and agents.
 
 import * as vscode from 'vscode';
-import { AGENTS_FOLDER } from '../ai/agent';
+import { AGENTS_FOLDER, type MissingBuiltIn } from '../ai/agent';
 import { AgentStore } from '../ai/agentStore';
 import { AI_API_KEY_SECRET, AI_OAUTH_TOKEN_SECRET, bfastAiContext } from '../ai/aiContext';
 import type { AiProvider } from '../ai/aiProvider';
 import { configuredAiProvider } from '../ai/providerRegistry';
+import { upgradeWorkspace } from '../ai/workspaceUpgrade';
 import { TICKET_TYPES } from '../data/types';
 import { errorMessage } from '../platform/errors';
 import { sharedLimiter, type SharedLimiter } from '../platform/semaphore';
 import { aiConcurrency } from '../settings/aiSettings';
+import { SETTINGS_FILE } from '../settings/bfastSettings';
 import type { CoreServices, FeatureModule } from './core';
 
 export interface AiModuleDeps {
@@ -78,6 +80,139 @@ export function activateAi(core: CoreServices, deps: AiModuleDeps): AiModule {
 		await deps.onAvailabilityChanged();
 	}
 
+	/**
+	 * Add missing built-in roles and skills: what the extension ships and
+	 * `.bfast/agents/` lacks, offered as a list, everything ticked. Seeding runs
+	 * only when the folder has never existed, so this is how a workspace set up
+	 * by an older BFAST gets a role or a skill shipped since — and the ticks are
+	 * how a user keeps out one they deleted on purpose. Nothing is overwritten.
+	 */
+	async function addMissingBuiltIns(): Promise<void> {
+		if (!workspace.folder()) {
+			void vscode.window.showWarningMessage('Open a folder before adding agents.');
+			return;
+		}
+		const missing = await agents.missingBuiltIns();
+		if (missing.length === 0) {
+			void vscode.window.showInformationMessage(
+				`Every built-in role and skill is already in ${AGENTS_FOLDER}.`
+			);
+			return;
+		}
+
+		type Item = vscode.QuickPickItem & { item?: MissingBuiltIn };
+		const items: Item[] = [];
+		let lastRole: string | undefined;
+		for (const item of missing) {
+			if (item.role !== lastRole) {
+				items.push({ label: item.roleName, kind: vscode.QuickPickItemKind.Separator });
+				lastRole = item.role;
+			}
+			items.push(
+				item.kind === 'role'
+					? {
+							label: `$(person-add) ${item.roleName}`,
+							description: `the role and its ${item.skills.length} skills`,
+							detail: item.skills.join(', '),
+							picked: true,
+							item
+						}
+					: {
+							label: `$(add) ${item.label}`,
+							description: `${item.skillKind} skill · ${item.roleName}`,
+							detail: `${AGENTS_FOLDER}/${item.role}/${item.skill}/`,
+							picked: true,
+							item
+						}
+			);
+		}
+
+		const picked = await vscode.window.showQuickPick(items, {
+			title: 'BFAST — add missing built-in roles and skills',
+			placeHolder: 'Untick what you removed on purpose — nothing is overwritten',
+			canPickMany: true,
+			ignoreFocusOut: true
+		});
+		const chosen = (picked ?? []).flatMap((entry) => (entry.item ? [entry.item] : []));
+		if (chosen.length === 0) {
+			return;
+		}
+
+		try {
+			const { added, skipped } = await agents.addBuiltIns(chosen);
+			await deps.onAvailabilityChanged();
+			const note = skipped.length > 0 ? ` ${skipped.length} already there, left as they were.` : '';
+			const action = await vscode.window.showInformationMessage(
+				`BFAST added ${added.length} ${added.length === 1 ? 'file' : 'files'} to ${AGENTS_FOLDER}.${note}`,
+				'Open Agents'
+			);
+			if (action === 'Open Agents') {
+				await vscode.commands.executeCommand('bfast.openAgents');
+			}
+		} catch (failure) {
+			void vscode.window.showErrorMessage(
+				errorMessage(failure, 'The built-in roles and skills could not be added.')
+			);
+		}
+	}
+
+	/**
+	 * A `bfast.json` behind the current settings version is brought up to date
+	 * on read (`workspaceUpgrade.ts`). One at a time: the upgrade's own write
+	 * fires the next settings read, which must find nothing left to do rather
+	 * than start a second copy.
+	 */
+	let upgrading = false;
+	async function upgrade(): Promise<void> {
+		if (upgrading) {
+			return;
+		}
+		upgrading = true;
+		try {
+			const result = await upgradeWorkspace({ agents, settings });
+			if (!result) {
+				return;
+			}
+			// Said even when nothing but the version moved: `bfast.json` is a
+			// committed file, and a change nobody announced is one that turns up
+			// in `git status` unexplained.
+			if (result.added.length === 0) {
+				const action = await vscode.window.showInformationMessage(
+					`BFAST updated ${SETTINGS_FILE} to version ${result.to}. Nothing else needed ` +
+						'changing — commit the file with your next change.',
+					'Open Settings File'
+				);
+				const file = settings.settingsUri;
+				if (action === 'Open Settings File' && file) {
+					await openInEditor(file);
+				}
+				return;
+			}
+			await deps.onAvailabilityChanged();
+			const skills = result.added.length;
+			const action = await vscode.window.showInformationMessage(
+				`BFAST upgraded this workspace to version ${result.to}: ` +
+					`${skills} design ${skills === 1 ? 'skill was' : 'skills were'} added to your roles in ` +
+					`${AGENTS_FOLDER}, and ${SETTINGS_FILE} now says ${result.to}. Commit both.`,
+				'Open Agents',
+				'Open Settings File'
+			);
+			if (action === 'Open Agents') {
+				await vscode.commands.executeCommand('bfast.openAgents');
+			} else if (action === 'Open Settings File' && settings.settingsUri) {
+				await openInEditor(settings.settingsUri);
+			}
+		} catch (failure) {
+			// Left at the old version, so the next read tries again — every step
+			// only adds what is missing.
+			void vscode.window.showWarningMessage(
+				errorMessage(failure, 'BFAST could not upgrade this workspace.')
+			);
+		} finally {
+			upgrading = false;
+		}
+	}
+
 	const openInEditor = async (uri: vscode.Uri): Promise<void> => {
 		await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), {
 			preview: false
@@ -88,6 +223,11 @@ export function activateAi(core: CoreServices, deps: AiModuleDeps): AiModule {
 		provider,
 		agents,
 		slots,
+		onSettingsApplied(current) {
+			if (current) {
+				void upgrade();
+			}
+		},
 		disposables: [
 			provider,
 			agentWatcher,
@@ -145,6 +285,8 @@ export function activateAi(core: CoreServices, deps: AiModuleDeps): AiModule {
 					);
 				}
 			}),
+
+			vscode.commands.registerCommand('bfast.addMissingBuiltIns', addMissingBuiltIns),
 
 			vscode.commands.registerCommand('bfast.openAgents', async () => {
 				// Listing first, so a workspace that has never used the assistant gets

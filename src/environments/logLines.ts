@@ -25,6 +25,14 @@ export const MAX_BUFFERED_LINES = 5_000;
  */
 export const MAX_PARTIAL_CHARS = 32_000;
 
+/**
+ * Terminal colour and cursor codes (CSI) and title sequences (OSC). The tab
+ * shows plain text, so a coloured log — NestJS, npm, most frameworks colour
+ * theirs when they think a terminal is listening — would otherwise read as
+ * `[32m[Nest]` with a stray control character before every field.
+ */
+const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+
 export class LogLineBuffer {
 	private lines: string[] = [];
 	/** The tail of the last chunk, when it did not end on a line break. */
@@ -67,7 +75,7 @@ export class LogLineBuffer {
 	}
 
 	private add(line: string): void {
-		this.lines.push(line);
+		this.lines.push(line.replace(ANSI, ''));
 		if (this.lines.length > MAX_BUFFERED_LINES) {
 			this.lines = this.lines.slice(-MAX_BUFFERED_LINES);
 		}

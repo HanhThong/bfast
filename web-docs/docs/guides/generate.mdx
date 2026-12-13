@@ -21,7 +21,8 @@ should have a description: it is what the agent breaks down.
 
 ## Walkthrough: stories for an epic
 
-This example breaks the **Product reviews** epic into stories.
+This example breaks the Quick Quiz epic **EP-5 Leaderboard** into stories, with the
+**Product Owner** role.
 
 ### 1. Open the generate tab
 
@@ -38,7 +39,7 @@ The left column is the form; the right column will show the run's progress.
    skill that will write each story.
 2. **Model** — leave on *Default*, or pick another model for this tab's runs.
 3. **Instruction** (optional) — what to focus on, such as
-   `MVP only: no moderation dashboard yet. Keep it to four stories at most.`
+   `Keep it small: one leaderboard per public quiz, no global ranking yet. Four stories at most.`
 4. Click **Generate**.
 
 ![The generate tab's form with an instruction typed](/img/screens/generate-form.png)
@@ -61,7 +62,7 @@ The status says *Waiting for you*. **Nothing has been created yet.**
 To change the list rather than just trim it:
 
 1. Type a follow-up in **Ask for changes** — `split the third one`,
-   `merge the empty state into the product page story, and add one for editing my own review`.
+   `add a leaderboard for private quizzes too, shown only to people who joined with the PIN`.
 2. Click **Update list**.
 
    ![A follow-up typed under Ask for changes](/img/screens/generate-ask.png)
@@ -73,10 +74,10 @@ To change the list rather than just trim it:
 
 Then:
 
-1. **Untick** any title you do not want. The button's count follows — **Create 4 stories**.
+1. **Untick** any title you do not want. The button's count follows — **Create 3 stories**.
 2. Click **Create N stories**.
 
-![One title unticked; the button now reads Create 4 stories](/img/screens/generate-untick.png)
+![One title unticked; the button now reads Create 3 stories](/img/screens/generate-untick.png)
 
 **Discard** ends the run without creating anything.
 
@@ -91,7 +92,7 @@ suggested. Descriptions are written in parallel, up to `ai.concurrency` at a tim
 - **Log** prefixes every line with the story it came from.
 - The status counts *Written 1 so far…*; the red **Stop** cancels the rest.
 
-![Writing in progress: one agent finished, three running, and the Created list](/img/screens/generate-writing.png)
+![Writing in progress: a row per agent, the Created list filling in, and the log](/img/screens/generate-writing.png)
 
 ### 6. Done
 

@@ -13,7 +13,7 @@
   "bugs": {
     "url": "https://github.com/HanhThong/bfast/issues"
   },
-  "version": "0.1.2",
+  "version": "0.2.0",
   "engines": {
     "vscode": "^1.134.0"
   },
@@ -81,6 +81,11 @@
       {
         "command": "bfast.openAgents",
         "title": "Edit an agent",
+        "category": "BFAST"
+      },
+      {
+        "command": "bfast.addMissingBuiltIns",
+        "title": "Add missing built-in roles and skills",
         "category": "BFAST"
       },
       {
@@ -520,6 +525,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "bfast.addMissingBuiltIns",
+          "when": "workspaceFolderCount > 0"
+        },
         {
           "command": "bfast.openTicket",
           "when": "false"

@@ -6,6 +6,55 @@ All notable changes to BFAST are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0]
+
+### Added
+
+- **UI Design**, a fourth design style for epics and stories. Instead of a diagram, the AI
+  assistant draws a **web page you can click through** on the board, previewed at Desktop,
+  Tablet and Phone widths. A run lands as a **draft** under `.bfast/ui-drafts/` (ignored by
+  git); **Request changes…** continues the same conversation, and **Approve & save to ticket**
+  writes the page into the ticket as `UI-<n>-<Title>.html`, beside a `.mdx` design log of what
+  was asked for. **Open in browser** and **Open HTML** take the page outside the board.
+- Before it draws, the assistant is pointed at the project's **earlier approved pages**, the
+  ticket's other design documents, the **source of the ticket's environment**, and a
+  **screenshot** of the running app taken with the workspace's own Playwright. A new page
+  starts from the project's design conversation, so screens keep one look.
+- The preview is sandboxed: a page cannot reach the network, VS Code or the board.
+- A workspace can add page styles of its own with `output: html` in a design skill.
+- **Implement** and the MCP `get_design` tool name the approved page, so a coding agent builds
+  from the screen you approved.
+- **BFAST: Add missing built-in roles and skills** lists the roles and skills shipped since a
+  workspace was set up and copies the ones you keep ticked. It never overwrites a file.
+- `.vscode/bfast.json` now has a `version`. A workspace at `0.1.x` (or with none) is upgraded to
+  `0.2.0` when it opens: BFAST adds the design skills its built-in roles were missing and says
+  so. Nothing else in the file changes.
+- Documentation: a new **UI design** guide, with screenshots from the Quick Quiz example
+  project, which now has an approved UI design on every story that adds a screen.
+
+### Changed
+
+- A design run's prompt says its answer is the design, no longer the ticket's description.
+- A failed design run that continued the project's design conversation forgets it only when
+  the conversation no longer exists; any other failure keeps it.
+
+### Fixed
+
+- A failed AI run on a design tab now shows its error. It used to go back to **Generate**
+  without a word, which read as the button doing nothing.
+- Renaming a design document onto a name another file already has is refused before anything
+  moves, instead of leaving the document and its page apart.
+- A container's log tab no longer shows terminal colour codes such as `[32m` in its text.
+- A scan's summary line and a ticket's history comments show `**OK**` in bold instead of
+  printing the asterisks.
+- Implement prompts name design styles by their real label — *UI Design*,
+  *Entity-Relationship Diagram* — instead of *Ui Design* or *Erd*.
+- In the settings form, a long skill description no longer pushes the row's button onto a
+  line of its own.
+- A skill's label keeps initialisms in capitals: *Design UI design*, no longer *Design ui design*.
+- Documentation: every screenshot in the README and the web docs now comes from the Quick
+  Quiz example project.
+
 ## [0.1.2]
 
 ### Added

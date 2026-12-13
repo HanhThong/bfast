@@ -8,7 +8,7 @@ The **Code Quality** section scans your code with [SonarQube](https://www.sonars
 and shows the quality gate, the measures and the issues in an editor tab. When the scan was
 started from a ticket's environment, the verdict is recorded in that ticket's history.
 
-![The scan results tab: quality gate Passed, the measures, and one issue with its file and rule](/img/screens/scan-results.png)
+![The scan results tab: quality gate Passed, the measures, and the issues, each with its file and rule](/img/screens/scan-results.png)
 
 You can use a SonarQube that **BFAST deploys for you**, or **one you already have**.
 
@@ -23,12 +23,13 @@ This path needs only Docker. On Linux, SonarQube's Elasticsearch also needs
 1. Open the BFAST settings (gear in the **Tickets** title bar) → **Scan**.
 2. Leave **Server** on *BFAST deploys it (Docker Compose)* and **Scanner** on *Official
    scanner image (nothing to install)*.
-3. Optional: set a **Project key** (here `acme-shop`); empty means the workspace folder's
-   name. A `sonar-project.properties` in the scanned folder wins over both.
+3. Optional: set a **Project key**; empty means the workspace folder's name. A
+   `sonar-project.properties` in the scanned folder wins over both — Quick Quiz has one, naming
+   the project `bfast-demo-quiz`, so the field is left empty here.
 4. Optional: add **exclusions** such as `**/node_modules/**`.
 5. Click **Save**.
 
-![Settings → Scan: BFAST deploys the server, project key acme-shop, an exclusion](/img/screens/scan-settings.png)
+![Settings → Scan: BFAST deploys the server, the official scanner image, project key left empty](/img/screens/scan-settings.png)
 
 No token or password is ever typed into this form: `bfast.json` is committed to git.
 
@@ -43,7 +44,7 @@ Hover the **Code Quality** title bar and click **+** (**Deploy Scan Server**), o
 **BFAST: Deploy Scan Server** from the palette. A notification says *setting up the scan
 server…* and the row moves through `Starting…` and `Provisioning…`:
 
-![SonarQube Starting… on port 9000 with the "setting up the scan server" notification](/img/screens/scan-deploying.png)
+![SonarQube Starting… on port 9001 with the "setting up the scan server" notification](/img/screens/scan-deploying.png)
 
 That one gesture allocates a port (from 9000), starts SonarQube and its database with Docker
 Compose, waits until the API answers, replaces the factory `admin` password with a generated
@@ -57,7 +58,7 @@ written to the **BFAST Code Quality** output channel:
 When it is done, the server is **Running**, the endpoint row shows its URL and the
 credentials are **ready**:
 
-![SonarQube Running on :9000, the endpoint http://localhost:9000, Credentials ready](/img/screens/scan-server-ready.png)
+![SonarQube Running on :9001, the endpoint http://localhost:9001, Credentials ready](/img/screens/scan-server-ready.png)
 
 ### 3. Scan the story's environment
 
@@ -71,12 +72,12 @@ A scan analyses a folder, and a ticket owns no folder — its
    came from, and the worktree folder.
 4. Click **Scan**.
 
-![The scan tab before the first run: project acme-shop, the worktree path, Scan and Ready](/img/screens/scan-tab-start.png)
+![The scan tab of ST-1.2 before the first run: project bfast-demo-quiz from sonar-project.properties, the worktree path, Scan and Ready](/img/screens/scan-tab-start.png)
 
 The tab streams the **Activity** while it runs, and **Stop** cancels. The first scan also
 downloads the scanner image (about 500 MB, once):
 
-![The scan tab while scanning: Stop, Scanning, and the activity log pulling the scanner image](/img/screens/scan-tab-running.png)
+![The scan tab while scanning: Stop, Scanning, and the scanner's activity log](/img/screens/scan-tab-running.png)
 
 ### 4. Read the results
 
@@ -89,7 +90,7 @@ When the server has processed the report, the tab shows:
 - **Open in SonarQube** for the full dashboard;
 - **Scan again** and **Reset**.
 
-![Scan results: Passed, the measures row, one MEDIUM issue in public/index.html line 2](/img/screens/scan-results.png)
+![Scan results: quality gate Passed, the measures row — 1 vulnerability, 5 code smells, 8998 lines — and the issues with their files and rules](/img/screens/scan-results.png)
 
 A scan of an environment's worktree has no git history to read, so the tab warns that
 SonarQube's "new code" measures are not meaningful.
@@ -180,7 +181,7 @@ The title bar has **+** (**Deploy Scan Server**), the search icon (**Scan Worksp
 | **Server** | Status and port | Actions are on the right-click menu; Stop is also inline |
 | **Endpoint** | The server's URL | Opens it |
 | **Credentials** | `ready` or `missing` | Sets a token; the copy button copies a credential |
-| One row per **recent run** | What was scanned and the outcome — `acme-shop passed` | Reopens that run's results |
+| One row per **recent run** | What was scanned and the outcome — `ST-2 passed` | Reopens that run's results |
 
 ### Server actions
 

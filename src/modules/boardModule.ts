@@ -1,7 +1,15 @@
 // The editor-tab half of the tickets: the board (a custom editor per ticket),
 // the generate tab that breaks a ticket down, and the settings form.
 
+import * as fs from 'fs/promises';
+import * as path from 'path';
 import * as vscode from 'vscode';
+import type { EnvironmentHandle } from '../environments/environmentProvider';
+import { gatherUiReferences } from '../design/uiReferences';
+import { UiDraftStore } from '../design/uiDraftStore';
+import { takeScreenshot } from '../design/uiScreenshot';
+import { runProcess } from '../platform/runProcess';
+import { testsCwd } from '../settings/testsSettings';
 import { DESIGN_SESSIONS_KEY, keyedSessionStore } from '../ai/aiSessions';
 import type { TicketType } from '../data/types';
 import { registerRevivable } from '../host/revivable';
@@ -25,6 +33,11 @@ export interface BoardModuleDeps {
 	tests: TestsModule;
 	implementPrompts: ImplementPromptStore;
 	mcpPanel: McpPanelServices;
+	/**
+	 * Every environment, live status included — what a UI design run is shown
+	 * of the running application. Read at call time.
+	 */
+	environments: () => Promise<EnvironmentHandle[]>;
 }
 
 export function activateBoard(core: CoreServices, deps: BoardModuleDeps): FeatureModule {
@@ -33,6 +46,30 @@ export function activateBoard(core: CoreServices, deps: BoardModuleDeps): Featur
 	const version: string = extension.extension.packageJSON.version ?? '0.0.0';
 	const { tracker, ai, tests } = deps;
 
+	// A UI design's drafts, and what its run is shown: earlier pages, the
+	// ticket's other documents, the environment's source and a screenshot of it
+	// — taken by the workspace's own Playwright, the trace viewer's route.
+	const root = () => {
+		const folder = workspace.root();
+		return folder === undefined ? undefined : vscode.Uri.file(folder);
+	};
+	const drafts = new UiDraftStore(root);
+	const exists = async (file: string) => {
+		try {
+			return (await fs.stat(file)).isFile();
+		} catch {
+			return false;
+		}
+	};
+	const modifiedAt = async (file: string) => {
+		try {
+			const stat = await fs.stat(file);
+			return stat.isFile() ? stat.mtimeMs : undefined;
+		} catch {
+			return undefined;
+		}
+	};
+
 	// Everything a board needs, resolved lazily so this can be built before the
 	// settings file has been read.
 	const board: BoardServices = {
@@ -40,7 +77,43 @@ export function activateBoard(core: CoreServices, deps: BoardModuleDeps): Featur
 		designs: {
 			store: tracker.designs,
 			// A style is a design skill, so the agent store is what lists them.
-			styles: () => ai.agents.designStyles()
+			styles: () => ai.agents.designStyles(),
+			pages: {
+				drafts,
+				references: (ticketId, designId) =>
+					gatherUiReferences(
+						{
+							store: tracker.store,
+							designs: tracker.designs,
+							styles: () => ai.agents.designStyles(),
+							root,
+							environments: deps.environments,
+							screenshot: (url, file) =>
+								takeScreenshot(
+									{
+										runner: runProcess,
+										exists,
+										modifiedAt,
+										roots: () => {
+											const folder = workspace.root();
+											if (folder === undefined) {
+												return [];
+											}
+											const cwd = testsCwd(workspace.block('tests'));
+											return cwd === undefined ? [folder] : [path.join(folder, cwd), folder];
+										},
+										execPath: process.execPath,
+										env: process.env
+									},
+									url,
+									file
+								)
+						},
+						ticketId,
+						designId,
+						() => drafts.ensureRefsFolder(ticketId, designId)
+					)
+			}
 		},
 		ai: {
 			provider: ai.provider,

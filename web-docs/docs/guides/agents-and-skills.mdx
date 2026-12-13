@@ -54,8 +54,28 @@ lists only the roles that can write the ticket's type.
 
 :::note[Seeding happens once]
 The files are written only when `.bfast/agents/` has **never existed**. If you delete a role,
-BFAST does not bring it back. Delete the whole folder to have everything re-seeded.
+BFAST does not bring it back on its own.
 :::
+
+### Getting roles and skills added by a newer BFAST
+
+A workspace set up with an older BFAST does not receive roles or skills shipped since. There are
+two ways to get them:
+
+- **Automatically, for the design skills.** When BFAST opens a workspace whose `bfast.json` is at
+  version `0.1.x` (or has no `version`), it copies the design skills (Entity-Relationship
+  Diagram, Sequence Diagram, Low Level Design, UI Design) into each built-in role you still have.
+  It then sets `"version": "0.2.0"` and tells you how many skills it added. It never overwrites a
+  file, and never brings back a role you deleted.
+- **On request, for anything.** Run **BFAST: Add missing built-in roles and skills** from the
+  Command Palette. It lists every shipped role and skill your `.bfast/agents/` lacks, all ticked.
+  Untick anything you removed on purpose, then press **OK**. Files you already have are never
+  overwritten. A skill of your own that does the same job, such as a story skill under another
+  name, counts as present.
+
+  ![The Add missing built-in roles and skills list: two design skills for Product Owner, the whole QA Lead role with its two skills, and one design skill for Solution Architect, all ticked](/img/screens/agents-add-missing.png)
+
+Commit the new files so your team gets them too.
 
 ## See your agents
 

@@ -62,6 +62,19 @@ const rejection = (promise: Promise<unknown>) =>
 suite('BFAST Claude CLI provider', () => {
 	// The spawner seam never takes an argv, so this is the only place the flags
 	// a run gets can be read back.
+	// A UI design's first run forks the project's conversation, and reads the
+	// environment's worktree. One `--add-dir` per directory: the flag is
+	// variadic, and a list behind one flag would swallow the next argument.
+	test('a forked resume and extra directories reach the argv, and nothing else does', () => {
+		const fresh = agentArguments(request());
+		assert.deepStrictEqual(
+			agentArguments(request({ resumeSessionId: 's1', forkSession: true, additionalDirectories: ['/a', '/b'] })),
+			[...fresh, '--resume', 's1', '--fork-session', '--add-dir', '/a', '--add-dir', '/b']
+		);
+		// A fork with nothing to resume is meaningless, so it is not sent.
+		assert.deepStrictEqual(agentArguments(request({ forkSession: true })), fresh);
+	});
+
 	test('the argv carries the policy flags, and a resumed run adds only --resume', () => {
 		const fresh = agentArguments(request());
 		assert.ok(fresh.includes('-p'));
@@ -213,6 +226,34 @@ suite('BFAST Claude CLI provider', () => {
 		assert.ok(error instanceof AiError);
 		assert.strictEqual(error.code, 'provider-error');
 		assert.ok(error.message.includes('the actual complaint'));
+	});
+
+	// What the CLI does on `--resume <an id this machine does not have>`: the
+	// complaint on stderr, then a turnless `error_during_execution` result.
+	const goneSession =
+		"process.stderr.write('No conversation found with session ID: s1');" +
+		`process.stdout.write(${line({ type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 0 })});`;
+
+	test('a resume whose conversation is gone says so with its own code', async () => {
+		const error = await rejection(provider(goneSession).run(request({ resumeSessionId: 's1' })).completed);
+		assert.ok(error instanceof AiError);
+		assert.strictEqual(error.code, 'session-not-found');
+	});
+
+	// Anything else — a rate limit, a login, a timeout — would fail a fresh run
+	// just the same, and must not read as the session being gone.
+	test('any other failure of a resumed run stays a provider error', async () => {
+		const error = await rejection(
+			provider(
+				"process.stderr.write('Not logged in');" +
+					`process.stdout.write(${line({ type: 'result', subtype: 'error_during_execution', is_error: true })});`
+			).run(request({ resumeSessionId: 's1' })).completed
+		);
+		assert.ok(error instanceof AiError);
+		assert.strictEqual(error.code, 'provider-error');
+		// And the same complaint without a resume is not about a session at all.
+		const fresh = await rejection(provider(goneSession).run(request()).completed);
+		assert.strictEqual((fresh as AiError).code, 'provider-error');
 	});
 
 	test('dispose stops what is still in flight', async () => {

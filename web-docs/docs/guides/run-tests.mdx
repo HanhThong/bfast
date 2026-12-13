@@ -15,17 +15,16 @@ test case id.
 
 ## Step by step: your first run
 
-The walkthrough uses a story, **ST-1.2 Sign in with email**, with two acceptance criteria and
-three test cases, and a test script that takes a test case id: `node tests/run.mjs TC-1.2.1.1`.
-Your real command will be Playwright, Cypress, pytest, Maven… — anything that can select one
-test by name.
+The walkthrough uses the Quick Quiz demo's story **ST-1.2 Sign in**, with two acceptance
+criteria and three test cases, and its Playwright suite in `e2e/`. Your command may be Cypress,
+pytest, Maven… instead — anything that can select one test by name.
 
 ### 1. Put the test case id in each test's name
 
 The command selects a test by its id, so **the test's name must contain the id**:
 
 ```ts
-test('TC-1.2.1.1 wrong password shows a generic error', async ({ page }) => {
+test('TC-1.2.1.1 A wrong password shows "Wrong email or password"', async ({ page }) => {
   // …
 });
 ```
@@ -34,9 +33,10 @@ test('TC-1.2.1.1 wrong password shows a generic error', async ({ page }) => {
 
 1. Open the BFAST settings (gear in the **Tickets** title bar) → **Tests**.
 2. In **Test command**, type the line, with `{{id}}` where the id goes:
-   `node tests/run.mjs {{id}}` — for Playwright, `npx playwright test --grep '{{id}} '`.
+   `pnpm --dir e2e exec playwright test --grep "{{id}} "` — or, without a monorepo,
+   `npx playwright test --grep '{{id}} '`.
 3. Optional: in **Evidence files**, type a glob for what your tool leaves behind for one test
-   case, relative to the working directory: `test-results/{{id}}.*`.
+   case, relative to the working directory: `e2e/evidence/**/{{id}}.*`.
 4. Leave **Working directory**, **Results folder**, **Tests at once** and **Idle timeout** at
    their defaults for now.
 5. Click **Save**.
@@ -47,8 +47,8 @@ The result in `.vscode/bfast.json`:
 
 ```json
 "tests": {
-  "command": "node tests/run.mjs {{id}}",
-  "evidence": "test-results/{{id}}.*"
+  "command": "pnpm --dir e2e exec playwright test --grep \"{{id}} \"",
+  "evidence": "e2e/evidence/**/{{id}}.*"
 }
 ```
 
@@ -73,12 +73,13 @@ Open the story's board and select **Tests**. While the batch runs, the tab shows
 **Stop** button, a live count and the **Log**, every line prefixed with its test case's id.
 Each test case's row turns green or red as it finishes.
 
-![The Tests tab mid-run: Stop, "Running · 2 of 3 done · 1 passed", the log, and TC-3 still Running](/img/screens/tests-tab-running.png)
+![The Tests tab mid-run: Stop, "Running · 1 of 3 done", the log, and the remaining test cases still running](/img/screens/tests-tab-running.png)
 
 ### 5. Read the results
 
 When the batch ends, **Run tests** comes back and the summary line says how it went:
-`3 test cases · 2 passed · 1 failed · last run … · 1 criterion without a test case`.
+`3 test cases · 2 passed · 1 failed · last run …` — and, when there is one,
+`· 1 criterion without a test case`.
 
 - The **left column** is the hierarchy under the ticket. Each criterion says how many of its
   test cases pass, and a criterion with no test case is flagged **No test case yet**.
@@ -88,9 +89,10 @@ When the batch ends, **Run tests** comes back and the summary line says how it w
 
 Click the failed test case to see why it failed:
 
-![A failed run: Blocked, exit 1, the command, the screenshot evidence, and the output with the failing assertion](/img/screens/tests-failed-run.png)
+![A failed run of TC-1.2.1.1: Blocked, exit 1, the command, the video evidence, and the output with the failing assertion](/img/screens/tests-failed-run.png)
 
-- The evidence image is shown inline, with **Open in editor**.
+- The evidence is shown inline — an image, or a video with its player — with **Open in editor**,
+  and a Playwright trace has **Show trace**.
 - **Output** is open because the run failed; **Open full log** opens the whole `output.log`.
 - **Reveal folder** opens the run's folder.
 
@@ -99,7 +101,7 @@ Click the failed test case to see why it failed:
 The verdict moved each test case's status: passed → `done` (green), failed → `blocked` (red).
 The tree shows it at once:
 
-![The ticket tree: TC-1 and TC-3 green, TC-2 red, AC-2 warning "No test case yet"](/img/screens/tests-tree-status.png)
+![The ticket tree under ST-2 Sign in: the failed TC-1 red, the two that passed green](/img/screens/tests-tree-status.png)
 
 The status change is written to the test case's history with a comment naming the run.
 

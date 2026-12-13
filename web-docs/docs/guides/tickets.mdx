@@ -7,7 +7,7 @@ title: Tickets
 The **Tickets** section is the tracker's navigation. It is a native VS Code tree: epics at the
 top, each level loaded when you expand it.
 
-![The Tickets tree of the Acme Shop demo, fully expanded](/img/screens/tickets-tree-expanded.png)
+![The Tickets tree of the Quick Quiz demo, with the epic Playing a quiz expanded: a sub-epic, stories, criteria, test cases and two journeys](/img/screens/tickets-tree-expanded.png)
 
 Each row reads `<key> - <title>`. The key is the ticket's own segment of its id — `ST-2` for
 `ST-1.2` — because the indentation already shows the ancestors. The icon shows the type, and its
@@ -65,17 +65,17 @@ The ticket gets the next free id under its parent, appears in the tree, and its 
 
 **New Acceptance Criterion** asks two questions, because a criterion should always have a test:
 
-1. The title of the criterion, for example `Reset link expires after one hour`:
+1. The title of the criterion, for example `Signing out on one device keeps the other devices signed in`:
 
    ![Input box: title of the new acceptance criterion](/img/screens/tickets-new-ac.png)
 
-2. The title of its first test case, for example `Expired link shows a clear message`:
+2. The title of its first test case, for example `Signing out on the laptop leaves the phone signed in`:
 
    ![Input box: an acceptance criterion needs at least one test case — title of its first test case](/img/screens/tickets-new-ac-testcase.png)
 
 Both tickets are created, and the criterion's board opens:
 
-![The new criterion AC-1.3.1 under ST-3, with its board open](/img/screens/tickets-new-ac-board.png)
+![The new criterion AC-1.3.2 under ST-3 Sign out, with its board open](/img/screens/tickets-new-ac-board.png)
 
 Press **Escape** at the second question to create nothing.
 
@@ -95,7 +95,7 @@ see [Break a ticket down](./generate.mdx).
 This is VS Code's own behaviour for files, so the `workbench.editor.enablePreview` setting
 applies. Starting to edit, saving, running the AI or running tests in a preview board pins it.
 
-![A pinned board (EP-1, upright title) beside a preview board (ST-1.2, italic title)](/img/screens/board-preview-vs-pinned.png)
+![A pinned board (EP-3, upright title) beside a preview board (ST-3.1, italic title)](/img/screens/board-preview-vs-pinned.png)
 
 The tree follows the board: when you switch to a ticket's tab, the tree selects that ticket.
 
@@ -119,11 +119,11 @@ written to `bfast.json`.
 ## Filter
 
 1. Hover the Tickets header and click the funnel (**Filter Tickets**).
-2. Type part of an id or a title, for example `password`. The tree narrows on every keystroke,
+2. Type part of an id or a title, for example `wrong PIN`. The tree narrows on every keystroke,
    and its first line says how many tickets match.
 3. Press **Enter** to close the box and keep the filter.
 
-![Filtering on "password": six tickets shown, with their ancestors](/img/screens/tickets-filter.png)
+![Filtering on "wrong PIN": ten tickets shown, with their ancestors](/img/screens/tickets-filter.png)
 
 A match keeps its **whole related tree** — every ancestor up to its epic and everything below
 it — so you see a match in context. Unrelated siblings drop out, and matches are shown expanded.
@@ -144,7 +144,7 @@ Everything here is on the ticket's right-click menu.
 2. Pick **To do**, **In progress**, **In review**, **Done** or **Blocked**. The current one is
    marked *current*; picking it does nothing.
 
-![The Set status pick, with To do marked current](/img/screens/tickets-set-status.png)
+![The Set status pick, with Done marked current](/img/screens/tickets-set-status.png)
 
 The change is written to the ticket's history, and the icon colour changes.
 
@@ -153,7 +153,7 @@ The change is written to the ticket's history, and the icon colour changes.
 1. Right-click the ticket → **Rename…**. The input box opens with the current title selected.
 2. Type the new title and press **Enter**.
 
-![The rename box for ST-3](/img/screens/tickets-rename.png)
+![The rename box for ST-3 Sign out](/img/screens/tickets-rename.png)
 
 The folder's slug is updated to match, but the id stays the same, so no child folder has to
 move. Renaming to the same title writes nothing.
@@ -178,7 +178,7 @@ Opens the ticket's folder in your operating system's file manager.
 1. Right-click the ticket → **Delete…**.
 2. Read the confirmation — everything inside the ticket goes too — and click **Delete**.
 
-![Confirmation dialog: Delete TC-3 — Smoke: sign in and out?](/img/screens/tickets-delete-confirm.png)
+![Confirmation dialog: Delete TC-1 — After signing out, My quizzes asks to sign in again?](/img/screens/tickets-delete-confirm.png)
 
 The folder moves to your system's trash, or is deleted for good where there is none (a remote
 workspace). Beyond the trash, git is your undo.
@@ -273,7 +273,7 @@ of the commit. A renamed ticket is committed as a rename, so nobody who pulls it
 copy of the old folder. BFAST never pushes.
 
 The message starts from **Commit message** on the settings form's **General** tab — by default
-`{{id}}: {{title}}`, for example `ST-1.2: Sign in with email`. Placeholders: `{{id}}`, `{{key}}`,
+`{{id}}: {{title}}`, for example `ST-1.2: Sign in`. Placeholders: `{{id}}`, `{{key}}`,
 `{{title}}`, `{{type}}`, `{{status}}`.
 
 A commit writes nothing into the ticket: no history entry and no status change.

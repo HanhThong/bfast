@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BoldSpans } from './boldSpans';
 import type { HistoryEntry, TicketDetail, TicketLinkView } from '../../data/types';
 import { LINK_RELATION_INFO, LINK_RELATIONS, type LinkRelation } from '../../data/ticketLinks';
 import type { AgentDefinition } from '../../ai/agent';
 import type { AiState, BoardMode, DesignState, TestsState } from '../app';
 import { designTab, designTabId, type DetailTab } from '../vscodeApi';
-import { resolveStyle, type DesignStyle } from '../../design/designDocument';
+import { designOutput, resolveStyle, type DesignStyle } from '../../design/designDocument';
 import type { AiEditedTicket } from '../../shared/protocol';
 import type { AiReview } from '../../shared/aiReview';
 import type { ImageSource } from '../imageInsert';
@@ -95,6 +96,10 @@ interface TicketDetailPaneProps {
 	onDesignReviewApprove: () => void;
 	onDesignReviewRewrite: () => void;
 	onDesignReviewDiscard: () => void;
+	onPageApprove: () => void;
+	onPageDiscard: () => void;
+	onPageRequestChanges: () => void;
+	onPageOpen: (which: 'approved' | 'draft', target: 'browser' | 'editor') => void;
 	onDraftChange: (draft: string) => void;
 	onEdit: () => void;
 	onCancel: () => void;
@@ -168,6 +173,10 @@ export function TicketDetailPane({
 	onDesignReviewApprove,
 	onDesignReviewRewrite,
 	onDesignReviewDiscard,
+	onPageApprove,
+	onPageDiscard,
+	onPageRequestChanges,
+	onPageOpen,
 	onDraftChange,
 	onEdit,
 	onCancel,
@@ -188,6 +197,13 @@ export function TicketDetailPane({
 
 	const editing = mode !== 'view';
 	const designOpen = designTabId(tab) !== undefined;
+	// The open design's style: its id picks the skill, its `output` the wording.
+	const openStyle = designOpen
+		? resolveStyle(
+				designs.styles,
+				designs.documents.find((design) => design.id === designTabId(tab))?.prefix ?? ''
+			)
+		: undefined;
 	// A design tab's own editor is up: its Save and Cancel are the controls then,
 	// so the shared AI button steps aside exactly as it does for the description.
 	const designMode = designOpen ? designs.mode : 'view';
@@ -320,15 +336,8 @@ export function TicketDetailPane({
 						model={aiModel}
 						defaultModel={aiDefaultModel}
 						ticketType={ticket.type}
-						designStyle={
-							designOpen
-								? resolveStyle(
-										designs.styles,
-										designs.documents.find((design) => design.id === designTabId(tab))
-											?.prefix ?? ''
-									).id
-								: undefined
-						}
+						designStyle={openStyle?.id}
+						designPage={openStyle !== undefined && designOutput(openStyle) === 'html'}
 						previousSession={
 							designOpen && aiPrevious && aiPrevious.design === designTabId(tab)
 								? { at: aiPrevious.at }
@@ -412,6 +421,11 @@ export function TicketDetailPane({
 						onReviewApprove={onDesignReviewApprove}
 						onReviewRewrite={onDesignReviewRewrite}
 						onReviewDiscard={onDesignReviewDiscard}
+						aiRunning={aiState.status === 'running'}
+						onPageApprove={onPageApprove}
+						onPageDiscard={onPageDiscard}
+						onPageRequestChanges={onPageRequestChanges}
+						onPageOpen={onPageOpen}
 					/>
 				) : (
 					<TestsPane
@@ -689,7 +703,11 @@ function History({ entries }: { entries: HistoryEntry[] }) {
 					{entry.field && (entry.from !== undefined || entry.to !== undefined) && (
 						<HistoryChange from={entry.from} to={entry.to} />
 					)}
-					{entry.comment && <p className="history-comment">{entry.comment}</p>}
+					{entry.comment && (
+						<p className="history-comment">
+							<BoldSpans text={entry.comment} />
+						</p>
+					)}
 				</li>
 			))}
 		</ol>

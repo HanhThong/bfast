@@ -29,6 +29,7 @@ import {
 	DESIGN_TYPES,
 	labelFromStyleId,
 	validateStylePrefix,
+	type DesignOutput,
 	type DesignStyle
 } from '../design/designDocument';
 import { parseYamlMap, serializeYamlMap } from '../data/yaml';
@@ -117,6 +118,12 @@ export interface AgentSkill {
 	 */
 	label?: string;
 	prefix?: string;
+	/**
+	 * What a design skill's documents are — `html` for a page (UI Design).
+	 * Absent means markdown, and only ever written when it is `html`, so every
+	 * design skill written before the key existed round-trips byte-identical.
+	 */
+	output?: DesignOutput;
 	instruction: string;
 	/** Examples of the expected output, in name order. */
 	resources: SkillResource[];
@@ -156,7 +163,7 @@ export interface AgentDefinition {
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
-const KEY_ORDER = ['name', 'description', 'kind', 'style', 'label', 'prefix', 'types'] as const;
+const KEY_ORDER = ['name', 'description', 'kind', 'style', 'label', 'prefix', 'output', 'types'] as const;
 
 interface ParsedFile {
 	name: string;
@@ -204,6 +211,9 @@ export function parseSkill(
 	// left for `stylesFromAgents` to say cannot be used.
 	const label = style ? front.label?.trim() || labelFromStyleId(style) : undefined;
 	const prefix = style ? front.prefix?.trim().toUpperCase() || undefined : undefined;
+	// Anything but `html` — a typo included — is the markdown default, the
+	// `parseKind` posture: a value nobody can act on reads as absent.
+	const output = style && front.output?.trim().toLowerCase() === 'html' ? 'html' : undefined;
 
 	return {
 		slug,
@@ -231,6 +241,7 @@ export function parseSkill(
 		...(style ? { style } : {}),
 		...(label ? { label } : {}),
 		...(prefix ? { prefix } : {}),
+		...(output ? { output } : {}),
 		resources
 	};
 }
@@ -255,15 +266,25 @@ export function ticketTypeLabel(type: TicketType): string {
  * verb phrase, not a job title, so title case would read as a heading rather
  * than an action. Derived from the slug rather than looked up, so what the UI
  * shows is always the folder the user would go and edit.
+ *
+ * A word in `INITIALISMS` is written in capitals wherever it falls, since a
+ * slug is lower case and `design-ui-design` would otherwise read "Design ui
+ * design" beside a style labelled "UI Design".
  */
 export function skillLabel(skill: Pick<AgentSkill, 'name'>): string {
-	const words = skill.name.split(/[-_]+/).filter((word) => word.length > 0);
+	const words = skill.name
+		.split(/[-_]+/)
+		.filter((word) => word.length > 0)
+		.map((word) => (INITIALISMS.has(word.toLowerCase()) ? word.toUpperCase() : word));
 	if (words.length === 0) {
 		return skill.name;
 	}
 	const sentence = words.join(' ');
 	return sentence.charAt(0).toUpperCase() + sentence.slice(1);
 }
+
+/** Words a skill's slug spells in lower case that a label writes in capitals. */
+const INITIALISMS: ReadonlySet<string> = new Set(['ui', 'ux', 'api', 'erd', 'lld', 'html', 'css', 'sql', 'url']);
 
 /**
  * Reads a role file. `slug` comes from the filename, so it is the one field
@@ -313,7 +334,7 @@ export function serializeSkill(
 		// silently written back as a `write` one would become the board's skill for
 		// its ticket types.
 		skillKind(skill) === 'write' ? undefined : skillKind(skill),
-		{ style: skill.style, label: skill.label, prefix: skill.prefix }
+		{ style: skill.style, label: skill.label, prefix: skill.prefix, output: skill.output }
 	);
 }
 
@@ -323,7 +344,7 @@ function serializeFile(
 	types: readonly TicketType[],
 	instruction: string,
 	kind?: SkillKind,
-	design: { style?: string; label?: string; prefix?: string } = {}
+	design: { style?: string; label?: string; prefix?: string; output?: DesignOutput } = {}
 ): string {
 	const front = serializeYamlMap(
 		{
@@ -333,6 +354,7 @@ function serializeFile(
 			...(design.style ? { style: design.style } : {}),
 			...(design.label ? { label: design.label } : {}),
 			...(design.prefix ? { prefix: design.prefix } : {}),
+			...(design.output === 'html' ? { output: design.output } : {}),
 			types: types.join(', ')
 		},
 		{ order: KEY_ORDER }
@@ -572,7 +594,8 @@ export function stylesFromAgents(agents: readonly AgentDefinition[]): {
 				id: skill.style,
 				label: skill.label ?? labelFromStyleId(skill.style),
 				prefix: skill.prefix,
-				skill: skill.slug
+				skill: skill.slug,
+				...(skill.output === 'html' ? { output: skill.output } : {})
 			});
 		}
 	}
@@ -665,4 +688,85 @@ export function deslugifyAgent(slug: string): string {
 		.filter((part) => part.length > 0)
 		.map((part) => part.charAt(0).toUpperCase() + part.slice(1))
 		.join(' ');
+}
+
+/**
+ * Something the extension ships that a workspace's `.bfast/agents/` does not
+ * have: a whole role (its file and its skills), or one skill of a role the
+ * workspace does have. What **Add missing built-in roles and skills** offers,
+ * and what a settings-version upgrade copies (`settingsVersion.ts`).
+ */
+export type MissingBuiltIn =
+	| { kind: 'role'; role: string; roleName: string; skills: string[] }
+	| {
+			kind: 'skill';
+			role: string;
+			roleName: string;
+			skill: string;
+			skillKind: SkillKind;
+			label: string;
+	  };
+
+/**
+ * Whether a role already has something doing this skill's job. Not only the
+ * same folder: a skill the user wrote under another name for the same (kind,
+ * type) — or, for a design skill, the same style — is theirs, and a shipped
+ * copy beside it would shadow it or be shadowed by it, since every lookup takes
+ * the first match.
+ */
+function covers(existing: readonly AgentSkill[], shipped: AgentSkill): boolean {
+	const kind = skillKind(shipped);
+	return existing.some((skill) => {
+		if (skill.slug === shipped.slug) {
+			return true;
+		}
+		if (skillKind(skill) !== kind) {
+			return false;
+		}
+		return kind === 'design'
+			? skill.style !== undefined && skill.style === shipped.style
+			: skill.types.some((type) => shipped.types.includes(type));
+	});
+}
+
+/**
+ * What the shipped roles have that the workspace's do not, role by role in the
+ * shipped order. A shipped role with no file in the workspace is missing as a
+ * whole; one with a file is missing only the skills nothing of its own covers.
+ * Roles the user wrote are never touched — they were never seeded.
+ *
+ * `workspace` is `undefined` when `.bfast/agents/` cannot be read, which is
+ * the same as empty: every role is missing.
+ */
+export function missingBuiltIns(
+	bundled: readonly AgentDefinition[],
+	workspace: readonly AgentDefinition[] | undefined
+): MissingBuiltIn[] {
+	const present = new Map((workspace ?? []).map((agent) => [agent.slug, agent]));
+	const missing: MissingBuiltIn[] = [];
+	for (const role of bundled) {
+		const own = present.get(role.slug);
+		if (!own) {
+			missing.push({
+				kind: 'role',
+				role: role.slug,
+				roleName: role.name,
+				skills: role.skills.map((skill) => skill.slug)
+			});
+			continue;
+		}
+		for (const skill of role.skills) {
+			if (!covers(own.skills, skill)) {
+				missing.push({
+					kind: 'skill',
+					role: role.slug,
+					roleName: own.name,
+					skill: skill.slug,
+					skillKind: skillKind(skill),
+					label: skillLabel(skill)
+				});
+			}
+		}
+	}
+	return missing;
 }

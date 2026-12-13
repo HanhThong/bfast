@@ -1,0 +1,142 @@
+---
+title: UI design
+---
+
+# UI design
+
+**UI Design** is a design style for the screens an epic or a story adds or changes. Instead of
+a diagram, the AI assistant draws a **web page** you can click through right on the board.
+You ask for changes until it is right. Then you approve it, and BFAST saves the page into the
+ticket as an HTML file anyone can open in a browser.
+
+Before the assistant draws anything, it looks at:
+
+- the project's **earlier UI designs**, so new screens match the look you already have;
+- the ticket's other **design documents**, such as a low level design;
+- the **running application**: the source of the ticket's environment, and a screenshot of
+  its main port when the environment is running.
+
+The screenshots on this page come from [Quick Quiz](../getting-started/example-project.mdx),
+the example project, where every story that adds a screen has an approved UI design.
+
+## Design a screen
+
+This example designs the sign-in screen on the Quick Quiz story **ST-1.2 Sign in**.
+
+1. Open the story's board.
+2. Click **+** on the tab bar and pick **UI Design**. Type a title, such as `Sign in screen`,
+   and click **Create**.
+
+   ![The + menu on a story's board: New design, with UI Design selected among Entity-Relationship Diagram, Sequence Diagram, Low Level Design and a workspace's own Deployment Diagram, and a title typed](/img/screens/ui-design-new.png)
+
+3. A new tab opens, with the AI assistant open and the *Design UI design* skill selected.
+   Describe the screens and states you want, for example:
+
+   ```text
+   The sign-in form, the "wrong password" error, and the locked-out state after five attempts.
+   ```
+
+4. Click **Generate**. The assistant's log says what it was shown first, for example
+   `References: 2 earlier pages, 1 design document, environment ST-1.2, 1 screenshot`.
+5. When the run finishes, the page appears in the tab under **Draft waiting for approval**.
+   Click through it. Switch between **Desktop**, **Tablet** and **Phone** to check each width.
+
+   ![A draft waiting for approval: the request it answers, Approve & save to ticket, Request changes… and Discard draft, who wrote it, then the page itself with its row of screens to switch between](/img/screens/ui-design-draft.png)
+
+Nothing is in the ticket yet: a draft lives under `.bfast/ui-drafts/`, outside the tracker.
+
+## Ask for changes
+
+1. Click **Request changes…**. The assistant opens with **Continue the previous
+   conversation** ticked, so it remembers what it drew and why.
+2. Type what should change, such as `Make the button full width on phones and add a
+   "Forgot password?" link.`
+3. Click **Generate**. A new draft replaces the one on screen. While a page has already been
+   approved, switch between **Draft** and **Approved** to compare them.
+
+Repeat until the page is right.
+
+## Approve
+
+Click **Approve & save to ticket**. BFAST:
+
+- saves the page as `UI-1-Sign_in_screen.html` beside the story's description;
+- adds an entry to the design log in `UI-1-Sign_in_screen.mdx`, listing your first request
+  and every change you asked for;
+- adds one `designed` entry to the ticket's **History**;
+- deletes the drafts.
+
+From then on, the tab shows the approved page. **Discard draft** throws a draft away and keeps
+the approved page as it was.
+
+![An approved page in its tab: the Desktop, Tablet and Phone widths, Open in browser and Open HTML, and the Quick Quiz home page drawn by the assistant](/img/screens/ui-design-approved.png)
+
+The page is live: its buttons and tabs work. At **Phone** width the same page shows how it
+holds up on a narrow screen.
+
+![The same page at Phone width, on its Answering screen, with the screen chips wrapping above it](/img/screens/ui-design-phone.png)
+
+```text
+ST-1.2-Sign_in_with_email/
+  Story.mdx
+  UI-1-Sign_in_screen.mdx     design log
+  UI-1-Sign_in_screen.html    the approved page
+```
+
+Commit both files with the ticket. **Implement** hands the coding agent the path of the
+approved page, so it builds from the screen you approved.
+
+## Open the page elsewhere
+
+- **Open in browser** opens the page in your default browser (local windows only).
+- **Open HTML** opens its source in an editor tab. You can edit the approved page by hand
+  there and commit it like any file.
+
+## The project's design conversation
+
+When you approve a page, the conversation that drew it becomes the project's design
+conversation. The first run on a **new** UI design starts from a copy of it, so the assistant
+already knows the product's look. The log then says `Continuing from the project's UI design
+conversation`. The copy is new, so changes you ask for on one page never reach another page's
+conversation.
+
+Conversations are remembered in this VS Code workspace on this machine only, never in the
+tracker.
+
+## What a page can and cannot do
+
+The page runs in a sandbox, so it cannot reach VS Code, the board or the network:
+
+- Its buttons, tabs and dialogs work: the page's own JavaScript runs.
+- Nothing is downloaded. A CDN script, a web font or a remote image is blocked, and the draft
+  warns you when the page tries to load one. Ask the assistant to inline it.
+- `localStorage` is not available inside the preview.
+- Inline handlers such as `onclick="…"` do not run in the preview. Only `<script>` blocks
+  do. The shipped skill asks for that, and the tab warns you when a page has them anyway.
+  The page still works when you open it in a browser.
+
+## Screenshots of the running app
+
+When the ticket's environment (or its parent's, or the master environment) is **running**,
+BFAST screenshots `http://localhost:<main port>` with the Playwright installed in your
+workspace and shows the image to the assistant. The assistant itself is never given a
+browser.
+
+You need Playwright with a browser in the workspace:
+
+```bash
+npx playwright install chromium
+```
+
+Without it the run goes on without a screenshot, and the log says why.
+
+## Your own page styles
+
+A design skill with `output: html` in its frontmatter draws pages the way UI Design does. For
+example, it could be a `Mobile UI` style with its own prefix. See
+[Design documents → Add your own style](./design-documents.mdx#add-your-own-style).
+
+## Over MCP
+
+`list_designs` and `get_design` name an approved page as `page`. Pages are drawn and approved
+on the board, not over MCP.

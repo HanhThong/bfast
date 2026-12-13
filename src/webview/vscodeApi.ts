@@ -1,4 +1,5 @@
 import type { TicketType } from '../data/types';
+import { hostWindows, isFromHost } from '../shared/messageSource';
 import type { ScanTargetRef } from '../scan/scanReport';
 
 interface VsCodeApi {
@@ -109,15 +110,20 @@ export interface Channel<ToHost, FromHost> {
  * `shared/protocol` — so the settings form cannot post a board's message, and
  * a document's handler is checked against exactly what its panel sends.
  *
- * Nothing is narrowed at runtime: there is one `postMessage` and one `message`
- * event per webview, and each document's panel is the only thing on the other
- * end of it.
+ * Nothing is narrowed by type at runtime — each document's panel is the only
+ * host on the other end — but the **sender** is: an event that did not come
+ * from the host (`isFromHost` in `shared/messageSource.ts`) is dropped before any handler sees it.
  */
 export function channel<ToHost, FromHost>(): Channel<ToHost, FromHost> {
 	return {
 		postMessage: (message) => api.postMessage(message),
 		onMessage: (handler) => {
-			const listener = (event: MessageEvent<FromHost>) => handler(event.data);
+			const listener = (event: MessageEvent<FromHost>) => {
+				const hosts = hostWindows(window, window.parent, window.frameElement?.ownerDocument?.defaultView);
+				if (isFromHost(event.source, hosts)) {
+					handler(event.data);
+				}
+			};
 			window.addEventListener('message', listener);
 			return () => window.removeEventListener('message', listener);
 		}

@@ -22,9 +22,28 @@ SonarQube's Elasticsearch needs the kernel setting `vm.max_map_count` raised. BF
 before deploying and shows the exact command to run.
 :::
 
+## Install from the Visual Studio Marketplace
+
+The quickest way. BFAST is on the
+[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=HanhThong.bfast).
+
+1. In VS Code, open the **Extensions** view (`Ctrl+Shift+X` / `Cmd+Shift+X`).
+2. Search for **BFAST** and pick the one published by **HanhThong**.
+3. Click **Install**.
+
+Or open the [Marketplace page](https://marketplace.visualstudio.com/items?itemName=HanhThong.bfast)
+in your browser and click **Install** there, or run from a terminal:
+
+```bash
+code --install-extension HanhThong.bfast
+```
+
+VS Code then keeps BFAST up to date like any other extension.
+
 ## Install from a VSIX file
 
-BFAST is distributed as a `.vsix` package.
+Every release is also published as a `.vsix` package — for a machine without access to the
+Marketplace, or to install a specific version.
 
 1. Get `bfast-<version>.vsix` from the assets of the latest
    [release](https://github.com/HanhThong/bfast/releases/latest), or
@@ -38,7 +57,7 @@ BFAST is distributed as a `.vsix` package.
 Or from a terminal:
 
 ```bash
-code --install-extension bfast-0.1.1.vsix
+code --install-extension bfast-0.2.0.vsix
 ```
 
 ## Check that it works

@@ -27,6 +27,7 @@ const sidebars: SidebarsConfig = {
         'guides/agents-and-skills',
         'guides/generate',
         'guides/design-documents',
+        'guides/ui-design',
         'guides/environments',
         'guides/compose-contract',
         'guides/run-tests',

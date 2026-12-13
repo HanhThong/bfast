@@ -194,8 +194,11 @@ export class BfastPanel {
 		this.attachments = new AttachmentController(host);
 		this.tests = new TestsController(host, services.tests);
 		this.ai = new AiController(host, services.ai, services.designs);
-		this.design = new DesignController(host, services.designs, (ticketId, designId) =>
-			this.ai.postAiSession(ticketId, designId)
+		this.design = new DesignController(
+			host,
+			services.designs,
+			(ticketId, designId) => this.ai.postAiSession(ticketId, designId),
+			(ticketId, designId) => this.ai.promotePageSession(ticketId, designId)
 		);
 		this.disposables.push(this.tests);
 
@@ -385,6 +388,9 @@ export class BfastPanel {
 			case 'designCreate':
 			case 'designRename':
 			case 'designDelete':
+			case 'pageApprove':
+			case 'pageDiscard':
+			case 'pageOpen':
 				await this.design.handle(message);
 				break;
 

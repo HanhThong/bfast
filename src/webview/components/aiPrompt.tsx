@@ -31,6 +31,12 @@ interface AiPromptProps {
 	/** Set on a design tab: the style being written, which picks the skill. */
 	designStyle?: string;
 	/**
+	 * The style's documents are pages (`output: html`) — UI Design, or one a
+	 * workspace added. Read off the style, never its id, so a workspace's own
+	 * page style gets the page wording too.
+	 */
+	designPage?: boolean;
+	/**
 	 * The conversation the next run could continue, when the host says there is
 	 * one: only when it spoke, never its id. Absent means a fresh conversation is
 	 * the only option, and the box is not shown at all.
@@ -59,6 +65,7 @@ export function AiPrompt({
 	defaultModel,
 	ticketType,
 	designStyle,
+	designPage,
 	previousSession,
 	continueSession,
 	onAgentChange,
@@ -202,9 +209,13 @@ export function AiPrompt({
 						disabled={running}
 						value={instruction}
 						placeholder={
-							designStyle
-								? 'What should this diagram show? The ticket is already in front of it.'
-								: 'Optional: anything extra it should know or focus on'
+							designPage
+								? previousSession
+									? 'What should change? It continues the conversation that drew this page.'
+									: 'Which screens and states should it design? The ticket, earlier designs and the running app are already in front of it.'
+								: designStyle
+									? 'What should this diagram show? The ticket is already in front of it.'
+									: 'Optional: anything extra it should know or focus on'
 						}
 						onChange={(event) => onInstructionChange(event.target.value)}
 						onKeyDown={(event) => {
@@ -276,7 +287,9 @@ export function AiPrompt({
 					)}
 
 					<p className="ai-prompt-hint">
-						The result opens in the editor for you to review — nothing is written until you save.
+						{designPage
+							? 'The page opens here as a draft — nothing reaches the ticket until you approve it.'
+							: 'The result opens in the editor for you to review — nothing is written until you save.'}
 					</p>
 				</>
 			) : (

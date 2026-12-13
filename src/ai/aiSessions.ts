@@ -5,6 +5,9 @@
 // file under `~/.claude/projects/<cwd>` on this machine, so committing its id
 // would hand a teammate one that resolves to nothing.
 //
+// (`clear` breaks the old "nothing wants to forget one" rule for exactly one
+// caller — see `SessionStore.clear`.)
+//
 // Keyed by an opaque string, because the two callers key on different things —
 // a generate tab on (parent, child type), a board's design tab on (ticket,
 // document) — and the shape of the value, the forgiving read and the "one key
@@ -33,6 +36,13 @@ export interface SessionMemento {
 export interface SessionStore {
 	get(key: string): AiSession | undefined;
 	set(key: string, session: AiSession): Promise<void>;
+	/**
+	 * Forgets one. Optional, and wanted by one caller: a conversation BFAST
+	 * resumed *on its own* — the project's UI design conversation, forked into a
+	 * new page's first run — that turned out to be gone. A resume the user ticked
+	 * is never forgotten for them; they untick.
+	 */
+	clear?(key: string): Promise<void>;
 }
 
 /** Where a board's design tab conversations live. Its own key, its own subject. */
@@ -46,6 +56,15 @@ export const DESIGN_SESSIONS_KEY = 'bfast.designSessions';
 export function designSessionKey(ticketId: string, designId: string): string {
 	return `${ticketId}:${designId}`;
 }
+
+/**
+ * The project's UI design conversation: the one behind the page approved
+ * last, wherever it is. A new page's first run forks it, so it starts knowing
+ * the product's visual language rather than rediscovering it. In the design
+ * store, under a key no `designSessionKey` can produce — a ticket id never
+ * starts with `*`.
+ */
+export const UI_PROJECT_SESSION_KEY = '*:ui-design';
 
 /**
  * The way out of a conversation that will not resume: the checkbox that offered
@@ -74,8 +93,8 @@ export function usableSession(
 /**
  * Reads forgivingly, the `yaml.ts` posture: an entry that is not the shape
  * written here — a hand edit, an older build — reads as no session rather than
- * as a session with holes in it. No `clear`: a later run's success overwrites,
- * and nothing else wants to forget one.
+ * as a session with holes in it. A later run's success overwrites; `clear` is
+ * for the one caller that has to forget one (see `SessionStore.clear`).
  */
 export function keyedSessionStore(memento: SessionMemento, storageKey: string): SessionStore {
 	const read = (): Record<string, unknown> => {
@@ -93,6 +112,11 @@ export function keyedSessionStore(memento: SessionMemento, storageKey: string): 
 				...read(),
 				[key]: { sessionId: session.sessionId, provider: session.provider, at: session.at }
 			});
+		},
+
+		clear: async (key) => {
+			const { [key]: _forgotten, ...rest } = read();
+			await memento.update(storageKey, rest);
 		}
 	};
 }

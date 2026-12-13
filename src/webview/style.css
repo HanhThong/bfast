@@ -842,6 +842,98 @@ body {
 	font-size: 0.9em;
 }
 
+/* ---------- an HTML design's page (UI Design) ---------- */
+
+.page {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+}
+
+.page-muted {
+	color: var(--vscode-descriptionForeground);
+	font-size: 0.9em;
+}
+
+/* A draft is a decision waiting, so it is framed the way an inline notice is. */
+.page-draft {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 12px;
+	border: 1px solid var(--vscode-inputValidation-infoBorder, var(--vscode-focusBorder));
+	border-radius: 3px;
+	background-color: var(--vscode-inputValidation-infoBackground, transparent);
+}
+
+.page-draft-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 8px;
+}
+
+.page-asked {
+	margin: 0;
+	padding-left: 10px;
+	border-left: 3px solid var(--vscode-textBlockQuote-border, var(--vscode-panel-border));
+	white-space: pre-wrap;
+}
+
+.page-warning {
+	margin: 0;
+	color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
+}
+
+.page-draft-actions,
+.page-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.page-note {
+	flex: 1 1 24ch;
+	min-width: 0;
+}
+
+.page-views,
+.page-devices {
+	display: flex;
+	margin-left: 0;
+}
+
+.page-open {
+	display: flex;
+	gap: 6px;
+	margin-left: auto;
+}
+
+/* The frame sits on a neutral stage, centred, so a phone-width page reads as
+   a phone rather than as a page that forgot to fill the screen. A page brings
+   its own colours, so the frame itself is white whatever the editor theme —
+   the way a browser would show a page that set no background. */
+.page-stage {
+	display: flex;
+	justify-content: center;
+	padding: 12px;
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 3px;
+	background-color: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+	overflow: auto;
+}
+
+.page-frame {
+	max-width: 100%;
+	height: 75vh;
+	min-height: 480px;
+	border: 1px solid var(--vscode-panel-border);
+	background-color: #ffffff;
+	transition: width 0.15s ease;
+}
+
 /* ---------- the AI answer waiting to be approved ---------- */
 
 /* It stands where the text it would replace stands, so it takes that column's
@@ -1510,6 +1602,15 @@ body {
 .agent-types {
 	color: var(--vscode-descriptionForeground);
 	font-size: 0.9em;
+}
+
+/* In a skill row the description takes the room left between the name and the
+   buttons and wraps inside it: as a plain item, a long one claimed the whole
+   line and pushed the row's button onto the next. */
+.skill > .agent-types {
+	flex: 2 1 0;
+	min-width: 12ch;
+	text-align: right;
 }
 
 .settings-textarea {

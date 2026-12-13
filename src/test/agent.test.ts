@@ -3,6 +3,7 @@ import {
 	agentsForType,
 	composeInstruction,
 	deslugifyAgent,
+	missingBuiltIns,
 	parseAgent,
 	parseSkill,
 	resolveAgent,
@@ -103,6 +104,10 @@ suite('BFAST agents', () => {
 		assert.strictEqual(skillLabel(parsed), 'Write acceptance criterion');
 		assert.strictEqual(skillLabel(named), 'Write epic');
 		assert.strictEqual(skillLabel(skill('discovery')), 'Discovery');
+		// An initialism keeps its capitals wherever it falls in the slug.
+		assert.strictEqual(skillLabel(skill('design-ui-design')), 'Design UI design');
+		assert.strictEqual(skillLabel(skill('api-contract')), 'API contract');
+		assert.strictEqual(skillLabel(skill('build-guide')), 'Build guide');
 	});
 
 	test('a skill folder naming a ticket type needs no frontmatter to say so', () => {
@@ -337,6 +342,29 @@ suite('BFAST agents', () => {
 		assert.strictEqual(written.prefix, 'C4');
 	});
 
+	// A workspace adds its own page style (a "Mobile UI") the way it adds any
+	// style: a design skill that says `output: html`. Anything else, a typo
+	// included, is markdown — and a markdown skill never gains the key.
+	test('a design skill may draw pages, and says so only when it does', () => {
+		const mobile = parseSkill(
+			'---\nkind: design\nstyle: mobile-ui\nlabel: Mobile UI\nprefix: MUI\noutput: HTML\n---\n\nx',
+			'design-mobile-ui'
+		);
+		assert.strictEqual(mobile.output, 'html');
+		assert.match(serializeSkill(mobile), /^output: html$/m);
+		assert.strictEqual(parseSkill(serializeSkill(mobile), mobile.slug).output, 'html');
+
+		const typo = parseSkill('---\nkind: design\nstyle: x\nprefix: X\noutput: pdf\n---\n\nx', 'design-x');
+		assert.strictEqual(typo.output, undefined);
+		assert.doesNotMatch(serializeSkill(typo), /output:/);
+		// Only a design skill can draw a page.
+		assert.strictEqual(parseSkill('---\ntypes: epic\noutput: html\n---\n\nx', 'write-epic').output, undefined);
+
+		const { styles } = stylesFromAgents([parseAgent('Role.', 'designer', [mobile, typo])]);
+		assert.strictEqual(styles.find((style) => style.id === 'mobile-ui')?.output, 'html');
+		assert.strictEqual(styles.find((style) => style.id === 'x')?.output, undefined);
+	});
+
 	test('a skill is a write skill unless it says otherwise', () => {
 		assert.strictEqual(skillKind(parseSkill('---\ntypes: epic\n---\n\nx', 'write-epic')), 'write');
 		assert.strictEqual(skillKind(parseSkill('---\nkind: plan\n---\n\nx', 'thing')), 'plan');
@@ -399,5 +427,81 @@ suite('BFAST agents', () => {
 		assert.strictEqual(slugifyAgentName(''), 'agent');
 		assert.strictEqual(deslugifyAgent('business-analyst'), 'Business Analyst');
 		assert.strictEqual(deslugifyAgent('qa_engineer'), 'Qa Engineer');
+	});
+
+	suite('missing built-ins', () => {
+		const skill = (slug: string, extra: Partial<AgentSkill> = {}): AgentSkill => ({
+			slug,
+			name: slug,
+			types: ['epic'],
+			instruction: 'x',
+			resources: [],
+			...extra
+		});
+		const role = (slug: string, skills: AgentSkill[]): AgentDefinition => ({
+			slug,
+			name: deslugifyAgent(slug),
+			types: ['epic'],
+			instruction: 'x',
+			skills
+		});
+		const shipped = [
+			role('business-analyst', [
+				skill('write-epic'),
+				skill('break-down-epic', { kind: 'plan' }),
+				skill('design-ui-design', { kind: 'design', style: 'ui-design', types: ['epic', 'story'] }),
+				skill('design-erd', { kind: 'design', style: 'erd', types: ['epic', 'story'] })
+			]),
+			role('qa-lead', [skill('write-acceptance-criterion', { types: ['ac'] })])
+		];
+
+		test('a folder that cannot be read is missing every role, with its skills', () => {
+			const missing = missingBuiltIns(shipped, undefined);
+			assert.deepStrictEqual(
+				missing.map((item) => (item.kind === 'role' ? `${item.role}:${item.skills.length}` : item.skill)),
+				['business-analyst:4', 'qa-lead:1']
+			);
+		});
+
+		test('a role set up before the design styles is missing only those', () => {
+			const workspace = [
+				role('business-analyst', [skill('write-epic'), skill('break-down-epic', { kind: 'plan' })]),
+				role('qa-lead', [skill('write-acceptance-criterion', { types: ['ac'] })])
+			];
+			const missing = missingBuiltIns(shipped, workspace);
+			assert.deepStrictEqual(
+				missing.map((item) => (item.kind === 'skill' ? `${item.skill}:${item.skillKind}` : item.role)),
+				['design-ui-design:design', 'design-erd:design']
+			);
+		});
+
+		// A user's own skill for the same job is theirs: a shipped copy beside it
+		// would shadow it, or be shadowed by it.
+		test('a skill of its own for the same kind and type, or the same style, counts as present', () => {
+			const workspace = [
+				role('business-analyst', [
+					skill('epics-our-way'),
+					skill('plan-epics', { kind: 'plan' }),
+					skill('our-screens', { kind: 'design', style: 'ui-design' })
+				]),
+				role('qa-lead', [skill('write-acceptance-criterion', { types: ['ac'] })])
+			];
+			const missing = missingBuiltIns(shipped, workspace);
+			assert.deepStrictEqual(
+				missing.map((item) => (item.kind === 'skill' ? item.skill : item.role)),
+				['design-erd']
+			);
+		});
+
+		test("a role the user wrote is never named, and a role's own name is shown", () => {
+			const workspace = [
+				{ ...role('business-analyst', shipped[0].skills), name: 'Our Analyst' },
+				role('qa-lead', shipped[1].skills),
+				role('ux-writer', [])
+			];
+			assert.deepStrictEqual(missingBuiltIns(shipped, workspace), []);
+			const partial = [{ ...role('business-analyst', []), name: 'Our Analyst' }, role('qa-lead', shipped[1].skills)];
+			assert.ok(missingBuiltIns(shipped, partial).every((item) => item.roleName === 'Our Analyst'));
+		});
 	});
 });

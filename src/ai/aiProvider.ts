@@ -82,6 +82,21 @@ export interface AiRequest {
 	 */
 	resumeSessionId?: string;
 	/**
+	 * Resume `resumeSessionId` as a **copy**: the run gets everything that
+	 * conversation knew and a new id of its own, and the original is left as it
+	 * was. A UI design's first run starts this way from the project's design
+	 * conversation, so a dozen screens can each inherit its visual language
+	 * without each one's feedback piling into it. Ignored without a resume.
+	 */
+	forkSession?: boolean;
+	/**
+	 * Directories beside `workingDirectory` the file tools may read — absolute.
+	 * An environment's worktree lives outside the workspace, and `--restricted`
+	 * confines the file tools to the working directories, so a run that should
+	 * read the application's source has to be handed it.
+	 */
+	additionalDirectories?: readonly string[];
+	/**
 	 * What this run may change on disk. **Absent means read-only**, which is
 	 * every run but a board's.
 	 *
@@ -173,8 +188,34 @@ export type AiErrorCode =
 	| 'cancelled'
 	| 'timeout'
 	| 'empty-result'
+	/**
+	 * A resumed run (`resumeSessionId`) whose conversation does not exist on this
+	 * machine any more — the one failure that says the remembered session is
+	 * gone, as opposed to a rate limit, a timeout or a login that would fail a
+	 * fresh run just the same. `missingSession` reads it off the CLI's stderr.
+	 */
+	| 'session-not-found'
 	/** The backend ran and reported a failure of its own. */
 	| 'provider-error';
+
+/**
+ * Whether the agent's diagnostics say the conversation it was asked to resume
+ * does not exist. The CLI prints `No conversation found with session ID: <id>`
+ * on stderr and then a `result` of `error_during_execution` with no turns —
+ * which, without this line, reads exactly like any other failed run.
+ */
+export function missingSession(diagnostics: string): boolean {
+	return /no conversation found/i.test(diagnostics);
+}
+
+/** The error both providers raise for `missingSession`, so they read the same. */
+export function sessionNotFound(cause?: unknown): AiError {
+	return new AiError(
+		'session-not-found',
+		'The conversation to continue no longer exists on this machine.',
+		cause
+	);
+}
 
 /**
  * Carries a code because the panel switches on it to decide what to tell the

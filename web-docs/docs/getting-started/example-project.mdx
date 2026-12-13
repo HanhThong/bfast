@@ -77,11 +77,18 @@ together. A few to look at:
 - **Design documents** sit beside their tickets: an entity-relationship diagram of the quiz data
   on EP-2 (`ERD-1`), the PIN flow as a sequence diagram on ST-3.2 (`SEQ-1`), and a low level
   design of scoring on EP-3 (`LLD-1`).
+- **UI designs** sit beside the 17 stories that add a screen, among them sign-up and sign-in,
+  the quiz editor, the CSV import, the takers and statistics pages, playing a quiz, joining by
+  PIN, the countdown and the language picker. Each is an approved page (`UI-1-….html`) you can click
+  through on the story's board, with a design log (`UI-1-….mdx`) listing what was asked for.
+
+  ![The Play a public quiz story's UI design: the Quick Quiz home page, with a row of chips to switch between the screens it draws](/img/screens/ui-design-approved.png)
 - Every test case's id appears in the code: the test that proves `TC-3.1.4.1` is called
   `TC-3.1.4.1 Scoring 3 of 5 shows 3/5 and marks 2 questions wrong`. This is how **Run Tests**
   finds the test for a ticket (see [Tests](#tests) below).
 
-See [Tickets](../guides/tickets.mdx) and [Design documents](../guides/design-documents.mdx).
+See [Tickets](../guides/tickets.mdx), [Design documents](../guides/design-documents.mdx) and
+[UI design](../guides/ui-design.mdx).
 
 ### Agents and skills
 

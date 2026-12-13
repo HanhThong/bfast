@@ -127,6 +127,11 @@ export interface ImplementDesignLine {
 	/** Which ticket it sits on: the clicked one, or an ancestor. */
 	ticketId: string;
 	path: string;
+	/**
+	 * An HTML style's approved page (UI Design), beside its `.mdx`: the mock-up
+	 * to build from, where `path` is then the design log.
+	 */
+	pagePath?: string;
 }
 
 /** Epic first, one line each: ``- `EP-1` Authentication — `<path>` ``. */
@@ -148,7 +153,8 @@ export function formatDesigns(rows: readonly ImplementDesignLine[]): string {
 		: rows
 				.map(
 					(row) =>
-						`- \`${row.id}\` ${row.title} (${row.style}, on \`${row.ticketId}\`) — \`${row.path}\``
+						`- \`${row.id}\` ${row.title} (${row.style}, on \`${row.ticketId}\`) — \`${row.path}\`` +
+						(row.pagePath ? `; the approved page is \`${row.pagePath}\`` : '')
 				)
 				.join('\n');
 }

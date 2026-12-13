@@ -13,6 +13,8 @@ import { agentEnvironment, type AiContext } from './aiContext';
 import {
 	AiCancelledError,
 	AiError,
+	missingSession,
+	sessionNotFound,
 	type AiAvailability,
 	type AiProgressListener,
 	type AiProvider,
@@ -264,6 +266,13 @@ class CliRun implements AiRun {
 			throw this.cancelledWith;
 		}
 
+		// A resume whose conversation is gone answers with a `result` like any
+		// other failure; only stderr says which it was, and that is the one case
+		// the caller treats differently (it forgets the session).
+		if (request.resumeSessionId && missingSession(diagnostics.join(''))) {
+			throw sessionNotFound();
+		}
+
 		// A stream that produced a `result` is authoritative even on a non-zero
 		// exit; only a run that never answered needs stderr to explain itself.
 		if (!stream.done) {
@@ -324,6 +333,17 @@ export function agentArguments(request: AiRequest): string[] {
 		// Session persistence is left at its default (on): it is what makes a
 		// later resume possible at all.
 		args.push('--resume', request.resumeSessionId);
+		if (request.forkSession) {
+			// A new id for this run, the original conversation untouched.
+			args.push('--fork-session');
+		}
+	}
+
+	for (const directory of request.additionalDirectories ?? []) {
+		// One flag per directory: `--add-dir` is variadic, and a list after one
+		// flag would swallow whatever argument came next. The prompt goes over
+		// stdin, so nothing positional follows today — this keeps it that way.
+		args.push('--add-dir', directory);
 	}
 
 	return args;

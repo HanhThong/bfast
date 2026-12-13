@@ -19,6 +19,11 @@ export interface PromptVars {
 	parent: string;
 	/** The design document being written; `''` when the run is not a design run. */
 	design: string;
+	/**
+	 * What a UI design run is pointed at before it draws — earlier pages,
+	 * screenshots, the application's source. `''` for every other run.
+	 */
+	references: string;
 	/** What this run may edit in the tracker; `''` when it may edit nothing. */
 	writePolicy: string;
 }
@@ -106,13 +111,34 @@ export interface PromptContext {
 	 */
 	grandparent?: AiTicketContext;
 	/** The design document a design run is rewriting. */
-	design?: { title: string; style: string; body: string };
+	design?: DesignPromptContext;
+	/**
+	 * Reference material, already rendered (`referencesBlock` in
+	 * `design/uiDesign.ts`): paths, never bodies — the agent reads what it needs.
+	 */
+	references?: string;
 	/**
 	 * Set when the run may edit other tickets' description files. Carries paths,
 	 * not bodies: the agent has to read a file before it may edit it anyway, and
 	 * what it cannot guess is where the file is.
 	 */
 	edits?: TrackerEditPolicy;
+}
+
+export interface DesignPromptContext {
+	title: string;
+	/** The style's label in lower case — "sequence diagram". */
+	style: string;
+	/** The `.mdx` body: the document itself, or an HTML style's design log. */
+	body: string;
+	/**
+	 * `html` for a page. Its current text goes **by path** — a page runs to tens
+	 * of kilobytes, and the agent has `Read` — and `body` is then the log of what
+	 * was asked for so far, not the thing being rewritten.
+	 */
+	output?: 'html';
+	/** Workspace-relative path of the page being refined, when there is one. */
+	pagePath?: string;
 }
 
 export interface TrackerEditPolicy {
@@ -130,7 +156,7 @@ export function buildPrompt(
 	instruction: string,
 	context: PromptContext = {}
 ): string {
-	const { language, parent, grandparent, design, edits } = context;
+	const { language, parent, grandparent, design, edits, references } = context;
 	const vars: PromptVars = {
 		title: ticket.title,
 		type: TYPE_LABEL[ticket.type] ?? ticket.type,
@@ -140,7 +166,8 @@ export function buildPrompt(
 		language: language?.trim() ?? '',
 		parent: parent ? parentBlock(parent, grandparent) : '',
 		design: design ? designBlock(design) : '',
-		writePolicy: edits ? writePolicyBlock(edits) : ''
+		references: references?.trim() ?? '',
+		writePolicy: edits ? writePolicyBlock(edits, design !== undefined) : ''
 	};
 
 	const parts = [renderTemplate(template, vars)];
@@ -169,6 +196,12 @@ export function buildPrompt(
 	// instruction, which is a directive. Its heading says "rewrite it in full"
 	// outright: a block of markdown with no such heading reads as a draft of the
 	// *ticket* to rewrite, which is the failure `parentBlock` exists to avoid.
+	// Before the document: it is what to look at, and the document is what to
+	// change. Still context, so still ahead of every directive.
+	if (vars.references.length > 0 && !template.includes('{{references}}')) {
+		parts.push('', '---', '', vars.references);
+	}
+
 	if (vars.design.length > 0 && !template.includes('{{design}}')) {
 		parts.push('', '---', '', vars.design);
 	}
@@ -206,8 +239,11 @@ export function buildPrompt(
  * Carrying the current body is what makes a second press a refinement rather
  * than a restart — the same reason the description is in the prompt at all.
  */
-function designBlock(design: { title: string; style: string; body: string }): string {
+function designBlock(design: DesignPromptContext): string {
 	const body = design.body.trim();
+	if (design.output === 'html') {
+		return pageBlock(design, body);
+	}
 	return [
 		`You are writing the ${design.style} “${design.title}” for this ticket. ` +
 			'Return the complete document, rewritten in full — not a patch and not only what changed.',
@@ -216,6 +252,30 @@ function designBlock(design: { title: string; style: string; body: string }): st
 		'',
 		body.length > 0 ? body : '(empty — this is the first draft)'
 	].join('\n');
+}
+
+/**
+ * An HTML style's half of `designBlock`: the page by path, and the log of what
+ * has been asked for so far inline — that log is short, and it is the record of
+ * decisions a fresh conversation would otherwise not know were taken.
+ */
+function pageBlock(design: DesignPromptContext, log: string): string {
+	const lines = [
+		`You are designing the ${design.style} “${design.title}” for this ticket: one ` +
+			'self-contained HTML page. Return the complete page, rewritten in full — not a patch ' +
+			'and not only what changed.',
+		''
+	];
+	lines.push(
+		design.pagePath
+			? `The current page is \`${design.pagePath}\`. Read it first: you are refining it, and ` +
+					'everything you were not asked to change stays as it is.'
+			: 'There is no page yet — this is the first draft.'
+	);
+	if (log.length > 0) {
+		lines.push('', 'What was asked for and approved before:', '', log);
+	}
+	return lines.join('\n');
 }
 
 /**
@@ -228,7 +288,7 @@ function designBlock(design: { title: string; style: string; body: string }): st
  * modify any files", and a copy seeded into a workspace before this existed
  * still does.
  */
-function writePolicyBlock(edits: TrackerEditPolicy): string {
+function writePolicyBlock(edits: TrackerEditPolicy, designing: boolean): string {
 	const lines = [
 		'You may edit the description file of another existing ticket when the user',
 		'asks you to. A ticket is a folder under `' +
@@ -241,12 +301,19 @@ function writePolicyBlock(edits: TrackerEditPolicy): string {
 		'in that ticket’s history after this run.'
 	];
 	if (edits.ownPath) {
+		// A design run's answer is the design document (or page), not the
+		// ticket's description — telling it otherwise contradicts its skill.
 		lines.push(
 			'',
-			'The ticket you are writing is `' +
-				edits.ownPath +
-				'`. Do not edit that file: return its',
-			'description as your answer, as instructed above.'
+			...(designing
+				? [
+						'The ticket you are designing for is `' + edits.ownPath + '`. Do not edit that',
+						'file: your answer is the design described above, returned as instructed.'
+					]
+				: [
+						'The ticket you are writing is `' + edits.ownPath + '`. Do not edit that file: return its',
+						'description as your answer, as instructed above.'
+					])
 		);
 	}
 	if (edits.parent) {

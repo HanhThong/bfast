@@ -2,6 +2,7 @@ import * as assert from 'assert';
 import {
 	DESIGN_SESSIONS_KEY,
 	designSessionKey,
+	UI_PROJECT_SESSION_KEY,
 	keyedSessionStore,
 	usableSession,
 	type SessionMemento
@@ -43,6 +44,20 @@ suite('BFAST AI sessions', () => {
 	// Two diagrams on one story are two conversations: resuming the ERD's to draw
 	// the sequence diagram would hand the model the wrong document and the wrong
 	// contract.
+	// The project's UI design conversation is forked by BFAST on its own, so
+	// when it turns out to be gone it is forgotten for the user — and only it.
+	test('clearing forgets one key and leaves the rest', async () => {
+		const store = keyedSessionStore(memento(), DESIGN_SESSIONS_KEY);
+		const session = { sessionId: 's1', provider: 'claude-cli', at: '2026-12-13T10:00:00.000Z' };
+		await store.set(UI_PROJECT_SESSION_KEY, session);
+		await store.set(designSessionKey('ST-1.1', 'UI-1'), session);
+		await store.clear!(UI_PROJECT_SESSION_KEY);
+		assert.strictEqual(store.get(UI_PROJECT_SESSION_KEY), undefined);
+		assert.deepStrictEqual(store.get(designSessionKey('ST-1.1', 'UI-1')), session);
+		// No document key collides with the project's: a ticket id never starts with `*`.
+		assert.ok(UI_PROJECT_SESSION_KEY.startsWith('*:'));
+	});
+
 	test('a design conversation belongs to the document, not the ticket', async () => {
 		const store = keyedSessionStore(memento(), DESIGN_SESSIONS_KEY);
 		await store.set(designSessionKey('ST-1.1', 'ERD-1'), {

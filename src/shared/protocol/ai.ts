@@ -109,6 +109,12 @@ export type HostToAi =
 			text: string;
 			note?: string;
 			design?: string;
+			/**
+			 * The run drew an HTML page: it is filed as a draft and announced on
+			 * `designPage`, and `text` is empty — a page goes nowhere near the
+			 * markdown draft or its review.
+			 */
+			page?: true;
 			/** Other tickets the run edited on disk, and whether each was recorded. */
 			edited?: AiEditedTicket[];
 	  }

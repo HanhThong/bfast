@@ -27,7 +27,7 @@ suite('BFAST AI prompt', () => {
 				description: 'text',
 				instruction: 'be brief',
 				language: 'Vietnamese',
-				parent: '', design: '', writePolicy: ''
+				parent: '', design: '', references: '', writePolicy: ''
 			}),
 			'Auth / epic / todo / text / be brief'
 		);
@@ -43,7 +43,7 @@ suite('BFAST AI prompt', () => {
 			description: 'd',
 			instruction: 'e',
 			language: '',
-			parent: '', design: '', writePolicy: ''
+			parent: '', design: '', references: '', writePolicy: ''
 		};
 		assert.strictEqual(renderTemplate('{{nonsense}} {{title}}', vars), '{{nonsense}} a');
 		assert.strictEqual(renderTemplate('use {{ spaced }} here', vars), 'use {{ spaced }} here');
@@ -198,6 +198,19 @@ suite('BFAST AI prompt', () => {
 		assert.ok(prompt.includes('This overrides any line above'));
 		// Between the context and the instruction, so the directive stays nearest the answer.
 		assert.ok(prompt.indexOf('This overrides') < prompt.indexOf('also update the epic'));
+		assert.ok(prompt.includes('return its\ndescription as your answer'));
+	});
+
+	// A design run's answer is the design, not the description: saying
+	// otherwise contradicts the design skill that ends the prompt.
+	test('a design run is told its answer is the design, not the description', () => {
+		const prompt = buildPrompt('Draw it.', TICKET, '', {
+			design: { title: 'Sign in screen', style: 'UI design', body: '', output: 'html' },
+			edits: { trackerFolder: '.tracker', ownPath: '.tracker/EP-1-Auth/ST-1.1-Sign_in/Story.mdx' }
+		});
+		assert.ok(prompt.includes('The ticket you are designing for is `.tracker/EP-1-Auth/ST-1.1-Sign_in/Story.mdx`'));
+		assert.ok(prompt.includes('your answer is the design described above'));
+		assert.ok(!prompt.includes('description as your answer'));
 	});
 
 	test('says nothing about editing when the run may not', () => {

@@ -17,7 +17,7 @@ Reading is forgiving: a skill that states no prefix, or a prefix another style a
 uses, is skipped and the form says which. Writing is strict: the form refuses a style
 whose id or prefix breaks a rule below.
 
-## Three styles are built in
+## Four styles are built in
 
 They are always offered, whatever skills a workspace holds:
 
@@ -26,12 +26,15 @@ They are always offered, whatever skills a workspace holds:
 | Entity-Relationship Diagram | `entity-relationship-diagram` | `ERD` | `design-entity-relationship-diagram` |
 | Sequence Diagram | `sequence-diagram` | `SEQ` | `design-sequence-diagram` |
 | Low Level Design | `low-level-design` | `LLD` | `design-low-level-design` |
+| UI Design | `ui-design` | `UI` | `design-ui-design` (`output: html`) |
 
 The first two are **one picture each** — one `erDiagram`, one `sequenceDiagram` — and their
 skills say so. **Low Level Design** is deliberately **free-form**: its skill prescribes no
 sections and no number of diagrams, so the document is whatever the ticket needs — prose,
 tables, signatures, a `classDiagram`, a `flowchart`, several of them or none. A style you
-add decides this for itself the same way, by what its skill asks for.
+add decides this for itself the same way, by what its skill asks for. **UI Design** is
+not markdown at all — it draws an HTML page, see [ui-design.md](ui-design.md) — and what
+follows about mermaid fences does not apply to it.
 
 What holds for every style is only what makes a document render: each diagram in its own
 ```mermaid fence, and no fence wrapped around the whole answer.
@@ -61,6 +64,7 @@ types: epic, story
 | `style` | `^[a-z][a-z0-9-]*$`. What each document records in its own frontmatter, and the tail of the folder name. Inferred from the folder when absent. |
 | `label` | What the board's **+** menu shows. Defaults to the style in title case (`C4 Context`). |
 | `prefix` | `^[A-Z][A-Z0-9]{0,7}$`. Starts the file name of every document in the style, so it must be unique — and may **not** be `EP`, `ST`, `AC` or `TC`, the ticket prefixes a folder name is parsed by. A skill with no prefix cannot be offered; the form says so. |
+| `output` | `html` for a style whose documents are pages, the way **UI Design** is ([ui-design.md](ui-design.md)). Absent — or anything else — means markdown, and the key is written back only when it is `html`. |
 | `types` | Which tickets the style may hang under. Defaults to `epic, story`, and those are the only two a design tab exists for. |
 
 When two roles declare the same style, the first by role name decides the label and

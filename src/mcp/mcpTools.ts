@@ -384,7 +384,7 @@ const TOOLS: readonly McpTool[] = [
 		name: 'get_design',
 		group: 'designs',
 		description:
-			'Read one design document in full: its body (markdown, diagrams as ```mermaid fences), style, title and updatedAt. Pass updatedAt back to update_design to refuse overwriting a change made since.',
+			'Read one design document in full: its body (markdown, diagrams as ```mermaid fences), style, title and updatedAt. Pass updatedAt back to update_design to refuse overwriting a change made since. A UI design (style ui-design) is a page: its approved HTML file is named in `page`, beside the document in the ticket folder, and its body is the log of what was asked for — pages are drawn and approved on the board, not over MCP.',
 		inputSchema: {
 			type: 'object',
 			properties: { ticketId: DESIGN_TICKET_ID, designId: DESIGN_ID },
@@ -794,6 +794,12 @@ export interface McpDesignSummary {
 	title: string;
 	fileName: string;
 	updatedAt?: string;
+	/**
+	 * A UI design's approved page — an HTML file beside `fileName` in the
+	 * ticket's folder. Its document's `body` is then the design log, not the
+	 * design: read the page to see the screens.
+	 */
+	page?: string;
 }
 
 export interface McpDesignDocument extends McpDesignSummary {
@@ -807,6 +813,8 @@ export interface McpDesignStyle {
 	id: string;
 	label: string;
 	prefix: string;
+	/** `html` for a style whose documents are pages (UI Design); absent for markdown. */
+	output?: 'html';
 }
 
 /**

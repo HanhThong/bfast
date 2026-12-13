@@ -10,14 +10,17 @@ So a board for an **epic** or a **story** grows tabs. Press **+** on the tab bar
 file whose [mermaid](https://mermaid.js.org) diagrams are drawn in the tab rather than
 shown as source. It starts empty, with the **AI assistant** open and asking what it should
 say — the ticket is already in front of it — or you press **Edit** and write it yourself.
-Three styles ship — **Entity-Relationship Diagram**, **Sequence Diagram** and **Low Level
-Design** — and a workspace adds its own as design skills. The first two are one picture
-each; the third is deliberately free-form, and the shape of a document is the style's own
-business (see [configuration.md](configuration.md)).
+Four styles ship — **Entity-Relationship Diagram**, **Sequence Diagram**, **Low Level
+Design** and **UI Design** — and a workspace adds its own as design skills. The first two are
+one picture each; the third is deliberately free-form, and the shape of a document is the
+style's own business (see [configuration.md](configuration.md)). The fourth is not markdown
+at all: it is an HTML page, drawn as a draft, clicked through in the tab and approved into
+the ticket (see [ui-design.md](ui-design.md)).
 
 This folder is the feature's specification and user guide:
 
 - [configuration.md](configuration.md) — styles as design skills: the folder, the frontmatter, adding one
+- [ui-design.md](ui-design.md) — the HTML page style: drafts, the sandboxed frame, what Claude is shown
 
 ## A design document is not a ticket
 

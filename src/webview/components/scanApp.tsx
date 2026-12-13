@@ -24,6 +24,7 @@ import {
 } from '../../scan/scanReport';
 import type { ScanMode } from '../../settings/scanSettings';
 import { channel, getState, setState } from '../vscodeApi';
+import { BoldSpans } from './boldSpans';
 import type { ScanToHost, HostToScan } from '../../shared/protocol';
 
 const { onMessage, postMessage } = channel<ScanToHost, HostToScan>();
@@ -241,7 +242,7 @@ export function ScanApp() {
 
 					{done && !error && (
 						<p className={done.outcome === 'failed' ? 'settings-error' : 'generate-status'}>
-							{done.message}
+							<BoldSpans text={done.message} />
 						</p>
 					)}
 

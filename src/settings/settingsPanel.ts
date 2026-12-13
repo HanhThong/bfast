@@ -30,6 +30,7 @@ import {
 import { SettingsService } from './settingsService';
 import { HostToSettings, SettingsToHost } from '../shared/protocol';
 import { renderWebviewHtml } from '../host/webviewHtml';
+import { SETTINGS_VERSION } from './settingsVersion';
 import { errorMessage } from '../platform/errors';
 import { unhandled } from '../platform/exhaustive';
 import { type EnvironmentsSettings } from './environmentSettings';
@@ -642,7 +643,16 @@ export class SettingsPanel {
 		}
 
 		try {
-			const saved = await this.settings.write(normalizeSettings(candidate));
+			// The version is the host's, never the form's: a new file starts at the
+			// current one, an existing file keeps what it has (an older one is
+			// upgraded on read, and one from a newer BFAST must not be written down).
+			const version = (await this.settings.exists())
+				? this.settings.current?.version
+				: SETTINGS_VERSION;
+			const { version: _ignored, ...fields } = candidate;
+			const saved = await this.settings.write(
+				normalizeSettings({ ...fields, ...(version ? { version } : {}) })
+			);
 			this.post({ type: 'settingsSaved' });
 			void vscode.window.showInformationMessage(
 				`BFAST settings saved to ${SETTINGS_FILE} (tracker store: ${saved.trackerFolder}).`

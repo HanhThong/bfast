@@ -1,4 +1,5 @@
 import * as os from 'os';
+import { withSettingsVersion } from './settingsVersion';
 import * as vscode from 'vscode';
 import { testsResultsFolder } from './testsSettings';
 import {
@@ -128,6 +129,26 @@ export class SettingsService {
 		this.cached = normalized;
 		this.onDidChangeEmitter.fire(normalized);
 		return normalized;
+	}
+
+	/**
+	 * Sets `version` in the file and changes nothing else (`withSettingsVersion`):
+	 * the one write BFAST makes unasked, on a workspace upgrade, so it must not
+	 * also normalize away what the user wrote. Then re-reads and publishes, like
+	 * `write`.
+	 */
+	async setVersion(version: string): Promise<BfastSettings | undefined> {
+		const uri = this.settingsUri;
+		if (!uri) {
+			throw new Error('Open a folder before configuring BFAST.');
+		}
+		const text = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+		await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(withSettingsVersion(text, version)));
+		const settings = await this.read();
+		if (settings) {
+			this.onDidChangeEmitter.fire(settings);
+		}
+		return settings;
 	}
 
 	dispose(): void {

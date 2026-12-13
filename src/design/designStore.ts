@@ -17,15 +17,19 @@ import {
 	compareDesigns,
 	designFileName,
 	designId,
+	designOutput,
+	htmlFileName,
 	nextDesignOrdinal,
 	parseDesignDocument,
 	parseDesignFileName,
 	resolveStyle,
 	serializeDesignDocument,
+	styleInSentence,
 	type DesignDocument,
 	type DesignStyle,
 	type DesignSummary
 } from './designDocument';
+import { pageLogEntry } from './uiDesign';
 import { deleteFolder } from '../data/fileTicketStore';
 import { TicketConflictError, type WritableTicketStore } from '../data/ticketStore';
 import type { TicketSummary } from '../data/types';
@@ -82,14 +86,18 @@ export class DesignStore {
 
 		const styles = await this.context.styles();
 		const designs: DesignSummary[] = [];
-		for (const [name, type] of await readDirectory(folder)) {
-			if (!(type & vscode.FileType.File) || !parseDesignFileName(name)) {
+		const entries = await readDirectory(folder);
+		const files = new Set(
+			entries.filter(([, type]) => type & vscode.FileType.File).map(([name]) => name)
+		);
+		for (const name of files) {
+			if (!parseDesignFileName(name)) {
 				continue;
 			}
 			const text = await readFile(vscode.Uri.joinPath(folder, name));
 			const document = parseDesignDocument(text ?? '', name, ticketId, styles);
 			if (document) {
-				designs.push(toSummary(document));
+				designs.push(withPage(toSummary(document), styles, (page) => files.has(page)));
 			}
 		}
 
@@ -103,9 +111,99 @@ export class DesignStore {
 			return undefined;
 		}
 		const text = await readFile(vscode.Uri.joinPath(found.folder, found.fileName));
-		return text === undefined
-			? undefined
-			: parseDesignDocument(text, found.fileName, ticketId, await this.context.styles());
+		if (text === undefined) {
+			return undefined;
+		}
+		const styles = await this.context.styles();
+		const document = parseDesignDocument(text, found.fileName, ticketId, styles);
+		if (!document) {
+			return undefined;
+		}
+		const page = htmlFileName(found.fileName);
+		const exists = await isFile(vscode.Uri.joinPath(found.folder, page));
+		return withPage(document, styles, () => exists);
+	}
+
+	/**
+	 * Where an HTML style's approved page is, or would be. The `.html` beside
+	 * the `.mdx`, same stem — `undefined` when the document is gone or its
+	 * style draws markdown.
+	 */
+	async pageUri(ticketId: string, id: string): Promise<vscode.Uri | undefined> {
+		const found = await this.locate(ticketId, id);
+		if (!found) {
+			return undefined;
+		}
+		const styles = await this.context.styles();
+		const parsed = parseDesignFileName(found.fileName);
+		if (!parsed || designOutput(resolveStyle(styles, parsed.prefix)) !== 'html') {
+			return undefined;
+		}
+		return vscode.Uri.joinPath(found.folder, htmlFileName(found.fileName));
+	}
+
+	/** The approved page's text, or `undefined` when nobody has approved one yet. */
+	async readPage(ticketId: string, id: string): Promise<string | undefined> {
+		const uri = await this.pageUri(ticketId, id);
+		return uri ? readFile(uri) : undefined;
+	}
+
+	/**
+	 * Makes a page the approved one — what "export to the ticket" means.
+	 *
+	 * The page is written first and the `.mdx` second, inside one queued
+	 * operation with the history entry, so a watcher event never lands between
+	 * them on a busy-flag that has cleared. The `.mdx` gets a log entry appended to
+	 * its body — the briefs and the feedback that led here, which is what a
+	 * reviewer reads in a diff and what Implement hands a coding agent — and its
+	 * `updatedAt` bumped, since the document changed. `baseUpdatedAt` is the
+	 * document's own token, refused when disk has moved on, exactly as a save.
+	 */
+	async approvePage(
+		ticketId: string,
+		id: string,
+		html: string,
+		baseUpdatedAt: string | undefined,
+		/** Every brief and round of feedback since the last approval, oldest first. */
+		instructions: readonly string[],
+		comment?: string
+	): Promise<DesignDocument> {
+		return this.write(async () => {
+			const current = await this.require(ticketId, id);
+			if (baseUpdatedAt !== undefined && current.updatedAt !== baseUpdatedAt) {
+				throw new TicketConflictError();
+			}
+			const styles = await this.context.styles();
+			const style = resolveStyle(styles, current.prefix);
+			if (designOutput(style) !== 'html') {
+				throw new DesignNotAllowedError(`${style.label} documents are not pages.`);
+			}
+
+			const folder = await this.requireFolder(ticketId);
+			const page = htmlFileName(current.fileName);
+			await writeFile(vscode.Uri.joinPath(folder, page), html);
+
+			const now = new Date().toISOString();
+			const log = pageLogEntry(now, this.context.author(), instructions);
+			const body = [current.body.trim(), log].filter(Boolean).join('\n\n');
+			const document: DesignDocument = {
+				...current,
+				body: `${body}\n`,
+				updatedAt: now,
+				page
+			};
+			await writeFile(
+				vscode.Uri.joinPath(folder, document.fileName),
+				serializeDesignDocument(document)
+			);
+
+			await this.note(
+				ticketId,
+				`Approved the “${document.title}” ${styleInSentence(style.label)} page.` +
+					(comment ? `\n\n${comment}` : '')
+			);
+			return document;
+		});
 	}
 
 	/**
@@ -154,7 +252,7 @@ export class DesignStore {
 			);
 			await this.note(
 				ticketId,
-				`Added the “${document.title}” ${style.label.toLowerCase()}.` + (comment ? `\n\n${comment}` : '')
+				`Added the “${document.title}” ${styleInSentence(style.label)}.` + (comment ? `\n\n${comment}` : '')
 			);
 			return document;
 		});
@@ -194,7 +292,7 @@ export class DesignStore {
 			const style = resolveStyle(await this.context.styles(), document.prefix);
 			await this.note(
 				ticketId,
-				`Updated the “${document.title}” ${style.label.toLowerCase()}.` +
+				`Updated the “${document.title}” ${styleInSentence(style.label)}.` +
 					(comment ? `\n\n${comment}` : '')
 			);
 			return document;
@@ -215,11 +313,44 @@ export class DesignStore {
 				fileName,
 				updatedAt: new Date().toISOString()
 			};
-			await writeFile(
-				vscode.Uri.joinPath(folder, fileName),
-				serializeDesignDocument(document)
-			);
-			if (fileName !== current.fileName) {
+			const target = vscode.Uri.joinPath(folder, fileName);
+			const moved = fileName !== current.fileName;
+			// The page travels with its document: same stem, so the pair still finds
+			// itself after the rename.
+			const page = vscode.Uri.joinPath(folder, htmlFileName(current.fileName));
+			const pageTarget = vscode.Uri.joinPath(folder, htmlFileName(fileName));
+			const hasPage = moved && (await isFile(page));
+
+			// Both names are checked before anything moves: a file already sitting
+			// on either would be overwritten (the document) or would fail the move
+			// halfway (the page), leaving a document without its page. Refused whole
+			// instead, with every file where it was.
+			if (moved) {
+				const taken = [
+					...((await isFile(target)) ? [fileName] : []),
+					...(hasPage && (await isFile(pageTarget)) ? [htmlFileName(fileName)] : [])
+				];
+				if (taken.length > 0) {
+					throw new DesignNotAllowedError(
+						`${taken.join(' and ')} already ${taken.length === 1 ? 'exists' : 'exist'} in this ` +
+							'ticket. Pick another title, or move that file away first.'
+					);
+				}
+			}
+
+			// The new document, then the page, and the old document only once both
+			// landed. A page that will not move takes the new document back out, so
+			// a failure part-way leaves the old pair exactly as it was.
+			await writeFile(target, serializeDesignDocument(document));
+			if (hasPage) {
+				try {
+					await vscode.workspace.fs.rename(page, pageTarget, { overwrite: false });
+				} catch (failure) {
+					await deleteFolder(target).catch(() => undefined);
+					throw failure;
+				}
+			}
+			if (moved) {
 				await deleteFolder(vscode.Uri.joinPath(folder, current.fileName));
 			}
 
@@ -234,6 +365,10 @@ export class DesignStore {
 			const current = await this.require(ticketId, id);
 			const folder = await this.requireFolder(ticketId);
 			await deleteFolder(vscode.Uri.joinPath(folder, current.fileName));
+			const page = vscode.Uri.joinPath(folder, htmlFileName(current.fileName));
+			if (await isFile(page)) {
+				await deleteFolder(page);
+			}
 			await this.note(ticketId, `Deleted the “${current.title}” design.`);
 		});
 	}
@@ -325,6 +460,23 @@ function allowsDesigns(ticket: TicketSummary): boolean {
 	return ticket.type === 'epic' || ticket.type === 'story';
 }
 
+/**
+ * Stamps `page` on a document of an HTML style whose page is on disk. A
+ * markdown style never carries one, even with a stray `.html` beside it.
+ */
+function withPage<T extends DesignSummary>(
+	design: T,
+	styles: readonly DesignStyle[],
+	exists: (page: string) => boolean
+): T {
+	const { page: _ignored, ...rest } = design;
+	if (designOutput(resolveStyle(styles, design.prefix)) !== 'html') {
+		return rest as T;
+	}
+	const page = htmlFileName(design.fileName);
+	return (exists(page) ? { ...rest, page } : rest) as T;
+}
+
 function toSummary(document: DesignDocument): DesignSummary {
 	const { id, ticketId, style, prefix, ordinal, title, fileName, updatedAt } = document;
 	return { id, ticketId, style, prefix, ordinal, title, fileName, updatedAt };
@@ -335,6 +487,14 @@ async function readDirectory(uri: vscode.Uri): Promise<[string, vscode.FileType]
 		return await vscode.workspace.fs.readDirectory(uri);
 	} catch {
 		return [];
+	}
+}
+
+async function isFile(uri: vscode.Uri): Promise<boolean> {
+	try {
+		return ((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.File) !== 0;
+	} catch {
+		return false;
 	}
 }
 

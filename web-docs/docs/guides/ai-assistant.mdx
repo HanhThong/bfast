@@ -70,18 +70,18 @@ Click **Save** when you are done.
 
 ## Write a description from scratch
 
-This example writes a new, empty story.
+This example writes a new, empty story under the Quick Quiz epic **EP-5 Leaderboard**.
 
 1. In the **Tickets** view, right-click an epic → **New Story**, type a title such as
-   `Send an order confirmation email` and press **Enter**. The story's board opens, showing
+   `Reset a quiz's leaderboard` and press **Enter**. The story's board opens, showing
    *No description yet.*
 
-   ![A new story's board with an empty description](/img/screens/ai-empty-story.png)
+   ![The new story ST-5.5 Reset a quiz's leaderboard, with an empty description](/img/screens/ai-empty-story.png)
 
 2. Click **AI Assistant** at the right of the board's tab bar. The assistant panel opens above
    the description.
 3. Check the **Agent**. Under the picker, the panel names the skill that will run — here
-   *Write story*. Pick another role to change the voice.
+   *Write story*. Pick another role to change the voice; this example uses *Product Owner*.
 4. Leave **Model** on *Default*, or pick another model for this tab only.
 5. Optionally type an instruction in the box — what to focus on, what to leave out.
 
@@ -90,10 +90,11 @@ This example writes a new, empty story.
 6. Click **Generate**.
 
 The button turns into **Stop** and the activity log starts. It shows the model that
-started, the agent's thinking, and every file it reads, so you can see the run is alive.
+started, the agent's thinking, every file it reads and the answer as it is written, so you can
+see the run is alive.
 Click **Stop** to end it.
 
-![A run in progress: Stop button and the activity log naming each file read](/img/screens/ai-run-progress.png)
+![A run in progress: the Stop button and the activity log, with the answer streaming in](/img/screens/ai-run-progress.png)
 
 7. When the run finishes, the board switches to **edit mode** with the answer in the editor.
    Read it and change anything you like.
@@ -109,12 +110,13 @@ You review it as a diff first.
 
 1. Open the ticket's board and click **AI Assistant**.
 2. Type what should change — for example
-   `Add a Behaviour section and the edge cases for a declined card.` — and click **Generate**.
+   `Add what happens when two players tie on score: the faster one ranks first, and an exact
+   tie shares the place.` — and click **Generate**.
 3. When the run finishes, the panel shows **The assistant rewrote this description** with a
    count of added and removed lines. **Changes** shows the diff, with changed words
    highlighted; **New text** shows the answer on its own.
 
-   ![The diff review: removed lines in red, added lines in green, with Approve, Rewrite and Cancel](/img/screens/ai-diff-review.png)
+   ![The diff review on ST-5.3: removed lines in red, added lines in green, with Approve, Rewrite and Cancel](/img/screens/ai-diff-review.png)
 
 4. Choose one:
    - **Approve** — the answer goes into the editor. Press **Save** to write it.

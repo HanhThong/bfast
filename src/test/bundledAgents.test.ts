@@ -26,7 +26,7 @@ import {
 	type AgentSkill,
 	type SkillKind
 } from '../ai/agent';
-import { BUILT_IN_STYLES, DESIGN_TYPES } from '../design/designDocument';
+import { BUILT_IN_STYLES, DESIGN_TYPES, designOutput } from '../design/designDocument';
 import { allowedChildTypes } from '../data/trackerPaths';
 import { TICKET_TYPES, type TicketType } from '../data/types';
 
@@ -254,7 +254,8 @@ suite('BFAST bundled templates', () => {
 	// one grey code block, and a translated identifier stops a diagram rendering
 	// at all. How many diagrams a style takes is its own business — see below.
 	test('a design skill fences its diagrams and wraps nothing', () => {
-		for (const style of BUILT_IN_STYLES) {
+		// A page style draws HTML, not mermaid; its own contract is pinned below.
+		for (const style of BUILT_IN_STYLES.filter((candidate) => designOutput(candidate) === 'markdown')) {
 			const skill = designSkillFor(style.id)!;
 			const text = skill.instruction;
 			assert.match(text, /```mermaid fence/, skill.slug);
@@ -266,6 +267,35 @@ suite('BFAST bundled templates', () => {
 			assert.ok(skill.resources.length > 0, `${skill.slug} ships no expected output`);
 			assert.match(skill.resources[0].content, /```mermaid/, skill.slug);
 		}
+	});
+
+	// A UI design is a page in a sandboxed frame that blocks every request, so
+	// the skill has to ask for exactly that: one self-contained document, raw,
+	// nothing fetched. `extractHtmlDocument` forgives a fence or a preamble; the
+	// skill is what makes them rare.
+	test('the UI design skill asks for one self-contained page and nothing else', () => {
+		const style = BUILT_IN_STYLES.find((candidate) => designOutput(candidate) === 'html');
+		assert.ok(style, 'no HTML style is built in');
+		const skill = designSkillFor(style.id);
+		assert.ok(skill, `no design skill for ${style.id}`);
+		assert.strictEqual(skill.output, 'html');
+		assert.strictEqual(skill.label, style.label);
+		assert.strictEqual(skill.prefix, style.prefix);
+		const text = skill.instruction;
+		assert.match(text, /begin with `<!DOCTYPE html>` and end with `<\/html>`/);
+		assert.match(text, /Do not\s+wrap the whole answer in a code fence/);
+		assert.match(text, /do not write or modify any files/);
+		assert.match(text, /No CDN/);
+		assert.match(text, /localStorage/);
+		// The board's frame runs `<script>` elements and nothing else.
+		assert.match(text, /No inline event-handler attributes/);
+		assert.match(text, /addEventListener/);
+		assert.match(text, /stay in English/);
+		assert.ok(skill.resources.length > 0, `${skill.slug} ships no expected output`);
+		assert.match(skill.resources[0].content, /<!DOCTYPE html>/);
+		// A page round-trips as a page: written back as markdown it would land
+		// in the mermaid path and render as one grey code block.
+		assert.strictEqual(parseSkill(serializeSkill(skill), skill.slug).output, 'html');
 	});
 
 	// The two picture styles are one diagram each and say so, since a second

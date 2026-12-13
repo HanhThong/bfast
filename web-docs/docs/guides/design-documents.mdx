@@ -5,11 +5,12 @@ title: Design documents
 # Design documents
 
 An epic or a story can carry technical design documents — an entity-relationship diagram, a
-sequence diagram, a low level design. Each is a markdown file with
-[Mermaid](https://mermaid.js.org/) diagrams, stored in the ticket's folder and shown as its own
-tab on the ticket's board.
+sequence diagram, a low level design, a UI design. Each is stored in the ticket's folder and
+shown as its own tab on the ticket's board. Most are markdown files with
+[Mermaid](https://mermaid.js.org/) diagrams; a UI design is a web page — see
+[UI design](./ui-design.mdx).
 
-![An epic's board with its "Account model" ERD tab open and the diagram drawn](/img/screens/design-erd.png)
+![The board of epic EP-2 Quiz authoring with its "Quiz data model" ERD tab open and the diagram drawn](/img/screens/design-erd.png)
 
 ## Built-in styles
 
@@ -18,19 +19,20 @@ tab on the ticket's board.
 | Entity-Relationship Diagram | `ERD` | One `erDiagram` |
 | Sequence Diagram | `SEQ` | One `sequenceDiagram` |
 | Low Level Design | `LLD` | Free-form: prose, tables, and any number of diagrams |
+| UI Design | `UI` | An HTML page you click through, approved into the ticket — see [UI design](./ui-design.mdx) |
 
 Acceptance criteria and test cases have no design tabs.
 
 ## Create a document with the AI assistant
 
-This example draws the sign-in flow on the **Authentication** epic.
+This example draws how a score is submitted, on the Quick Quiz epic **EP-5 Leaderboard**.
 
 1. Open the board of an epic or a story.
 2. Click **+** on the tab bar, just left of **AI Assistant**. The **New design** menu opens.
-3. Pick a style — **Sequence Diagram** — and type a title, such as `Sign in`.
+3. Pick a style — **Sequence Diagram** — and type a title, such as `Submitting a score`.
 4. Click **Create**.
 
-   ![The New design menu: the three styles with their prefixes, a title box and Create](/img/screens/design-new-menu.png)
+   ![The New design menu: the four built-in styles and a workspace's own Deployment Diagram, each with its prefix, a title box and Create](/img/screens/design-new-menu.png)
 
 5. A new tab named after the document opens. The document is **empty**, and the AI assistant is
    already open with the style's skill selected — here *Design sequence diagram*. Every role is
@@ -46,7 +48,7 @@ This example draws the sign-in flow on the **Authentication** epic.
 
 8. The tab now shows the drawn diagram.
 
-   ![The saved sequence diagram, drawn on the board](/img/screens/design-sequence.png)
+   ![A saved sequence diagram drawn on the board — here SEQ-1 on story ST-3.2, joining a private quiz with a PIN](/img/screens/design-sequence.png)
 
 ## Create a document by hand
 
@@ -95,10 +97,12 @@ Documents are files beside the ticket's description, named
 `<PREFIX>-<number>-<Slug>.mdx`. The number is counted per style within the ticket.
 
 ```text
-EP-1-Authentication/
+EP-2-Quiz_authoring/
   Epic.mdx
-  ERD-1-Account_model.mdx
-  SEQ-1-Sign_in.mdx
+  ERD-1-Quiz_data_model.mdx
+EP-5-Leaderboard/
+  Epic.mdx
+  SEQ-1-Submitting_a_score.mdx
 ```
 
 Each file starts with a small frontmatter — `title`, `style`, `createdBy`, `createdAt`,
@@ -108,7 +112,7 @@ They move with the ticket when it is renamed and are deleted with it. Each write
 `designed` entry to the ticket's **History**. Saving a design does not count as a change to the
 ticket itself, so it cannot conflict with someone editing the description.
 
-![The epic's History tab with "designed" entries for the new document](/img/screens/design-history.png)
+![The History tab of EP-5 with "designed" entries for Submitting a score](/img/screens/design-history.png)
 
 ## Manage styles in the settings form
 
@@ -150,6 +154,7 @@ Draw one C4 context diagram…
 | `style` | Lower-case letters, digits and hyphens. The folder must be named `design-<style>`. |
 | `label` | What the **+** menu shows. Defaults to the style in title case. |
 | `prefix` | 1–8 upper-case letters or digits, starting with a letter. Must be unique, and may not be `EP`, `ST`, `AC` or `TC`. |
+| `output` | Optional. `html` makes the style draw pages, like [UI design](./ui-design.mdx). Leave it out for markdown. |
 | `types` | `epic`, `story` or both |
 
 As soon as the folder exists, every epic and story board offers the style on **+**.
@@ -163,7 +168,7 @@ As soon as the folder exists, every epic and story board offers the style on **+
 
 Giving a role its own copy of a built-in skill is also how you change how that role draws it.
 
-### Rules every style must keep
+### Rules every markdown style must keep
 
 - Each diagram goes in its own `mermaid` fence.
 - The answer must not be wrapped in an outer code fence.

@@ -31,6 +31,22 @@ export interface DesignStyle {
 	 * Slug of the design skill to run, when it is not the `design-<id>` default.
 	 */
 	skill?: string;
+	/**
+	 * What a document in this style *is*. Absent means `markdown`: prose and
+	 * mermaid in the `.mdx`, drawn in the tab. `html` means a page — the `.mdx`
+	 * keeps the identity, the frontmatter and the design log, and the page
+	 * itself is the `.html` beside it with the same stem (`htmlFileName`),
+	 * shown in the tab in a sandboxed frame. docs/designs/ui-design.md.
+	 */
+	output?: DesignOutput;
+}
+
+/** What a design style produces: a drawn markdown document, or an HTML page. */
+export type DesignOutput = 'markdown' | 'html';
+
+/** The one place the "absent means markdown" default lives. */
+export function designOutput(style: Pick<DesignStyle, 'output'> | undefined): DesignOutput {
+	return style?.output ?? 'markdown';
 }
 
 /**
@@ -50,7 +66,8 @@ export const BUILT_IN_STYLES: readonly DesignStyle[] = [
 		prefix: 'ERD'
 	},
 	{ id: 'sequence-diagram', label: 'Sequence Diagram', prefix: 'SEQ' },
-	{ id: 'low-level-design', label: 'Low Level Design', prefix: 'LLD' }
+	{ id: 'low-level-design', label: 'Low Level Design', prefix: 'LLD' },
+	{ id: 'ui-design', label: 'UI Design', prefix: 'UI', output: 'html' }
 ];
 
 /** The ticket types a design document may hang under. */
@@ -86,6 +103,14 @@ export function labelFromStyleId(id: string): string {
 		.filter(Boolean)
 		.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
 		.join(' ');
+}
+
+/**
+ * A style's name from its id alone: the built-in style's own label when it is
+ * one ("UI Design", not "Ui Design"), the id in title case otherwise.
+ */
+export function styleLabelFor(id: string): string {
+	return BUILT_IN_STYLES.find((style) => style.id === id)?.label ?? labelFromStyleId(id);
 }
 
 /** An error message, or `undefined` when the id is usable. */
@@ -148,6 +173,11 @@ export interface DesignSummary {
 	fileName: string;
 	/** ISO 8601. The optimistic-concurrency token, this document's own. */
 	updatedAt?: string;
+	/**
+	 * For an HTML style: the approved page's file name, when it is on disk.
+	 * Absent for a markdown style, and for a page nobody has approved yet.
+	 */
+	page?: string;
 }
 
 export interface DesignDocument extends DesignSummary {
@@ -169,6 +199,17 @@ export function parseDesignId(id: string): { prefix: string; ordinal: number } |
 		return undefined;
 	}
 	return { prefix: match[1], ordinal: Number(match[2]) };
+}
+
+/**
+ * The page beside an HTML style's document: the same stem, `.html`.
+ *
+ * Derived from the `.mdx`'s name rather than recorded in its frontmatter, so a
+ * rename moves one name and a hand-renamed pair still finds itself — the file
+ * name is the identity, the rule every other part of this module follows.
+ */
+export function htmlFileName(designFileName: string): string {
+	return designFileName.replace(/\.mdx$/, '.html');
 }
 
 export function designFileName(prefix: string, ordinal: number, title: string): string {
@@ -368,4 +409,17 @@ function unwrapMarkdownWrapper(text: string): string {
 	// instead: unwrap only when doing so rescues a mermaid diagram.
 	const inside = lines.slice(1, closing).join('\n').trim();
 	return inside.includes('```mermaid') ? inside : text;
+}
+
+/**
+ * A style's label as it reads mid-sentence — "the ERD's entity-relationship
+ * diagram", "this UI design": lower case, except that an acronym keeps its
+ * capitals, since "ui design" reads as a typo. One rule for the board, the
+ * prompt and the history entries.
+ */
+export function styleInSentence(label: string): string {
+	return label
+		.split(' ')
+		.map((word) => (word.length > 1 && word === word.toUpperCase() ? word : word.toLowerCase()))
+		.join(' ');
 }

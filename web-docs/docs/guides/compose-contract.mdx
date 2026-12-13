@@ -57,33 +57,43 @@ A shell variable beats a `.env` file in Compose, so BFAST's values always win.
 ## Step by step: adapt an existing compose file
 
 Start from the compose file your team already runs with `docker compose up`. The example is
-a shop whose file began with fixed ports and a fixed container name:
+the Quick Quiz demo — trimmed — as it might have begun, with fixed ports and a fixed container
+name:
 
 ```yaml title="docker-compose.yml — before"
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: quiz-db
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    environment:
+      DATABASE_URL: postgres://quiz:quiz@postgres:5432/quiz
   web:
-    image: nginx:1.27-alpine
-    container_name: shop-web
+    build:
+      context: .
+      dockerfile: services/web/Dockerfile
     ports:
       - "8080:80"
-    volumes:
-      - ./public:/usr/share/nginx/html:ro
-  api:
-    image: node:22-alpine
-    command: node api/server.js
-    ports:
-      - "3000:3000"
+volumes:
+  db-data:
 ```
 
 1. **List the host ports.** Every `ports:` entry's left-hand side is one. Here: `8080` (the
-   shop) and `3000` (the API).
+   quiz's front door) and `5432` (the database).
 2. **Give each one a variable name** and replace the number with `${NAME:?}`. The
    container-side port stays literal.
 3. **Delete `container_name:`** and any top-level `name:`.
 4. **Check the paths.** Every bind mount must be relative and inside the repository, and every
    file it reads must be committed.
 5. **Enter the names in BFAST**: Settings → **Environments** → **Port variables**
-   `WEB_PORT, API_PORT`, **Main port** `WEB_PORT`, then **Save**.
+   `WEB_PORT, DB_PORT`, **Main port** `WEB_PORT`, then **Save**.
 
    ![Settings → Environments with the two port variables](/img/screens/env-settings.png)
 
@@ -94,32 +104,36 @@ services:
 
 ```yaml title="docker-compose.yml — after"
 services:
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "127.0.0.1:${DB_PORT:?}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    environment:
+      DATABASE_URL: postgres://quiz:quiz@postgres:5432/quiz
   web:
-    image: nginx:1.27-alpine
+    build:
+      context: .
+      dockerfile: services/web/Dockerfile
     ports:
       - "${WEB_PORT:?}:80"
-    volumes:
-      - ./public:/usr/share/nginx/html:ro
-  api:
-    image: node:22-alpine
-    working_dir: /app
-    command: node api/server.js
-    environment:
-      API_PORT: "3000"
-    ports:
-      - "${API_PORT:?}:3000"
-    volumes:
-      - ./api:/app/api:ro
+volumes:
+  db-data:
 ```
 
 Two environments of this file then run at once, each under its own project and ports —
-`bfast-st-1-2` on 20000/20001 and the master environment on 20002/20003:
+`bfast-st-1-2` on 20004/20005 and the master environment on 20001/20003:
 
 ```text
 $ docker compose ls
-NAME                    STATUS       CONFIG FILES
-bfast-master-acme-shop  running(2)   ~/src/acme-shop/docker-compose.yml
-bfast-st-1-2            running(2)   /tmp/bfast-worktrees/acme-shop/ST-1.2/docker-compose.yml
+NAME                     STATUS       CONFIG FILES
+bfast-master-quick-quiz  running(3)   ~/src/quick-quiz/docker-compose.yml
+bfast-st-1-2             running(3)   /tmp/bfast-worktrees/quick-quiz/ST-1.2/docker-compose.yml
 ```
 
 ![Master and ST-1.2 running side by side in the Environments section](/img/screens/env-master.png)

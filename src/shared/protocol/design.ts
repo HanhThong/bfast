@@ -40,7 +40,61 @@ export type DesignToHost =
 	| { type: 'designCreate'; id: string; style: string; title: string }
 	| { type: 'designRename'; id: string; design: string; title: string }
 	/** The host confirms before deleting: a webview cannot open a modal. */
-	| { type: 'designDelete'; id: string; design: string };
+	| { type: 'designDelete'; id: string; design: string }
+	/**
+	 * An HTML style's page (UI Design): make the newest draft the approved page —
+	 * "export it to the ticket". `baseUpdatedAt` is the document's own token,
+	 * refused when disk moved on, exactly as `designSave`.
+	 */
+	| {
+			type: 'pageApprove';
+			id: string;
+			design: string;
+			/**
+			 * The draft on screen (`PageDraftView.runId`). Refused unless it is
+			 * still the newest: a run that finished, or another window, may have
+			 * filed one since, and Approve must write the page the user looked at.
+			 */
+			runId: string;
+			baseUpdatedAt?: string;
+	  }
+	/** Throw every waiting draft away. The approved page, if any, stays. */
+	| { type: 'pageDiscard'; id: string; design: string }
+	/**
+	 * Show a page outside the frame: in the user's browser, or its HTML in an
+	 * editor tab. `which` names the page by role, never by path — the host
+	 * resolves the file, the `openSkillResource` rule.
+	 */
+	| {
+			type: 'pageOpen';
+			id: string;
+			design: string;
+			which: 'approved' | 'draft';
+			target: 'browser' | 'editor';
+	  };
+
+/**
+ * A page the frame can show: its text, already carrying BFAST's page policy
+ * (`stampPageCsp`). Text rather than a uri because the frame is a `srcdoc` —
+ * `withScriptNonce` in `design/uiDesign.ts` says why nothing else works.
+ */
+export interface PageView {
+	html: string;
+	/** Changes whenever the page does: the frame's key. */
+	version: string;
+	/** ISO 8601 — when it was approved or drafted. */
+	at?: string;
+}
+
+/** The draft waiting for approval, and what it was asked for. */
+export interface PageDraftView extends PageView {
+	/** Which run filed it — what `pageApprove` names. */
+	runId: string;
+	instruction: string;
+	note?: string;
+	/** Remote addresses the page tries to load, which its policy blocks. */
+	remote: string[];
+}
 
 /** What the extension host sends back. */
 export type HostToDesign =
@@ -53,4 +107,18 @@ export type HostToDesign =
 			document?: DesignDocument;
 			designs: DesignSummary[];
 	  }
-	| { type: 'designError'; id: string; design?: string; message: string };
+	| { type: 'designError'; id: string; design?: string; message: string }
+	/**
+	 * An HTML style's page state: the approved page and the newest draft, either
+	 * absent. Sent when such a document opens, after every run on it, and after
+	 * an approve or a discard — one message, one handler, whatever moved.
+	 */
+	| {
+			type: 'designPage';
+			id: string;
+			design: string;
+			approved?: PageView;
+			draft?: PageDraftView;
+			/** How many drafts are waiting, the newest included. */
+			drafts: number;
+	  };

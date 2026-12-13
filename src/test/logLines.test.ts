@@ -68,4 +68,12 @@ suite('BFAST container log buffering', () => {
 		assert.strictEqual(lines[0].length, MAX_PARTIAL_CHARS);
 		assert.deepStrictEqual(buffer.takeAll(), ['x'.repeat(10)]);
 	});
+
+	// NestJS and most frameworks colour their logs; the tab is plain text.
+	test('terminal colour codes are taken out, the text kept', () => {
+		const buffer = new LogLineBuffer();
+		buffer.push('\x1b[32m[Nest] 87  - \x1b[39m12/13/2026 \x1b[38;5;3m[RoutesResolver]\x1b[39m ok\n');
+		buffer.push('\x1b]0;title\x07plain line\n');
+		assert.deepStrictEqual(buffer.take(), ['[Nest] 87  - 12/13/2026 [RoutesResolver] ok', 'plain line']);
+	});
 });

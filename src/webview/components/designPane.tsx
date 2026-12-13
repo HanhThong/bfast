@@ -7,12 +7,13 @@
 // are all exactly right.
 
 import { useEffect, useState } from 'react';
-import { resolveStyle, type DesignStyle } from '../../design/designDocument';
+import { designOutput, resolveStyle, styleInSentence, type DesignStyle } from '../../design/designDocument';
 import type { BoardMode, DesignState } from '../app';
 import type { ImageSource } from '../imageInsert';
 import { AiReviewPane } from './aiReviewPane';
 import { DescriptionEditor } from './descriptionEditor';
 import { Markdown } from './markdown';
+import { PagePane } from './pagePane';
 
 interface DesignPaneProps {
 	state: DesignState;
@@ -32,6 +33,12 @@ interface DesignPaneProps {
 	onReviewApprove: () => void;
 	onReviewRewrite: () => void;
 	onReviewDiscard: () => void;
+	/** An HTML style's page: approve the draft, discard it, ask for changes, open it. */
+	aiRunning: boolean;
+	onPageApprove: () => void;
+	onPageDiscard: () => void;
+	onPageRequestChanges: () => void;
+	onPageOpen: (which: 'approved' | 'draft', target: 'browser' | 'editor') => void;
 }
 
 export function DesignPane({
@@ -49,7 +56,12 @@ export function DesignPane({
 	onImageError,
 	onReviewApprove,
 	onReviewRewrite,
-	onReviewDiscard
+	onReviewDiscard,
+	aiRunning,
+	onPageApprove,
+	onPageDiscard,
+	onPageRequestChanges,
+	onPageOpen
 }: DesignPaneProps) {
 	const document = state.open?.id === designId ? state.open : undefined;
 	const summary = state.documents.find((design) => design.id === designId);
@@ -68,6 +80,11 @@ export function DesignPane({
 	// Only this tab's: a review carries the document it belongs to, so reading
 	// another tab and coming back does not throw an unapproved answer away.
 	const review = state.review?.design === designId ? state.review : undefined;
+	// A page is not markdown: no Edit, no editor, no diff — the frame and the
+	// approve / request changes / discard loop instead. The `.mdx` behind it is
+	// the design log, which Approve writes; anyone who wants to edit the page
+	// by hand opens its HTML.
+	const page = designOutput(style) === 'html';
 
 	return (
 		<section className="design">
@@ -93,7 +110,7 @@ export function DesignPane({
 								{/* Hidden while an answer is waiting: the review's own three
 								    buttons are the way out, and an Edit here would throw it
 								    away without saying so. */}
-								{!review && (
+								{!review && !page && (
 									<button type="button" className="button secondary" onClick={onEdit}>
 										Edit
 									</button>
@@ -114,7 +131,18 @@ export function DesignPane({
 				)}
 			</header>
 
-			{editing !== 'view' ? (
+			{page ? (
+				<PagePane
+					page={state.pages[designId]}
+					label={styleInSentence(style.label)}
+					error={state.error}
+					running={aiRunning}
+					onApprove={onPageApprove}
+					onDiscard={onPageDiscard}
+					onRequestChanges={onPageRequestChanges}
+					onOpen={onPageOpen}
+				/>
+			) : editing !== 'view' ? (
 				<DescriptionEditor
 					draft={state.draft}
 					saving={editing === 'saving'}
@@ -135,7 +163,7 @@ export function DesignPane({
 					{review ? (
 						<AiReviewPane
 							review={review}
-							label={style.label.toLowerCase()}
+							label={styleInSentence(style.label)}
 							assetBase={assetBase}
 							onApprove={onReviewApprove}
 							onRewrite={onReviewRewrite}
@@ -147,7 +175,7 @@ export function DesignPane({
 						// A new design starts empty on purpose: it is written by the
 						// assistant from what the user says it should show, or by hand.
 						<p className="empty">
-							Nothing drawn yet. Tell the AI assistant what this {style.label.toLowerCase()}{' '}
+							Nothing drawn yet. Tell the AI assistant what this {styleInSentence(style.label)}{' '}
 							should show, or press Edit to write it yourself.
 						</p>
 					) : (

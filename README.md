@@ -2,48 +2,122 @@
 
 A ticket tracker that lives in your repository. BFAST adds a **B** icon to the VS Code
 activity bar; its sidebar is a tree of tickets — epic → story → acceptance criterion → test case —
-and clicking one opens the **BFAST board**, an editor tab for that ticket's description and history.
+and clicking one opens the **BFAST board**, an editor tab for that ticket's description, design
+documents, tests and history.
 
 Tickets are plain folders and files on disk, so they review in a pull request and travel with a
-branch.
+branch. Around them, BFAST drives the work itself: an AI assistant that writes and breaks down
+tickets, design documents and clickable UI mock-ups, a disposable environment per story, test runs
+with videos and traces, SonarQube scans, a hand-off to your coding agent, and an MCP server.
+
+![The BFAST board: the ticket tree in the sidebar and a story's description in an editor tab](web-docs/static/img/screens/board-view.png)
 
 **Documentation:** [bfast.hanhthong.me](https://bfast.hanhthong.me/) — installation, a quick start,
-a guide per feature and the settings reference.
+a guide per feature and the settings reference. To see every feature already set up, open the
+example project, [Quick Quiz](https://github.com/HanhThong/bfast-demo-quiz).
 
-## Features
+## Install
 
-- **Native ticket tree** with a live filter, per-type icons and status colours, loaded a level at a
-  time — the epics first, each level as you expand it — and following the board: opening a ticket, or
-  switching to its tab, selects it in the tree. A filter match keeps its whole related tree — every
-  ancestor up to its epic and everything below it.
-- **The board** — one editor tab per ticket, titled `<id> <title>`. Markdown description with a
-  formatting toolbar (headings, bold, italic, underline, bullets), image paste / drop / file-pick
-  into the ticket's own `assets/` folder, and an append-only history.
-- **AI assistant** — write a ticket's description from an agent + skill you own as files under
-  `.bfast/agents/`. Runs through the `claude` CLI you already have (default) or the Claude Agent
-  SDK. The result lands in the draft, never straight on disk — and when you ask it to change
-  *another* ticket too, it may edit that ticket's description file, which BFAST then records in
-  that ticket's history.
-- **Break a ticket down** — "Generate stories" on an epic, "Generate acceptance criteria" on a
-  story. A dedicated tab shows the plan, lets you untick what you do not want, then writes each
-  description in parallel. Nothing is created until you have seen the list — and you can ask for
-  changes first ("split the third one", "drop anything about billing"): the agent updates the list
-  in the same conversation. Reopen the tab later and it offers to continue where you left off.
-- **Environments** — one disposable dev environment per story or epic: a `git worktree` on
-  `story/<id>` / `epic/<id>` with allocated ports and the repo's stack under a per-ticket
-  project name, started and stopped from the sidebar — plus a **master environment** that
-  runs the same stack in the workspace folder itself, no ticket needed.
-- **Code Quality** — SonarQube, either deployed for you (BFAST runs the container and generates its
-  admin password and analysis tokens itself, so there is nothing to copy or paste) or an instance
-  you already have. Right-click an environment → **Run Scan**: the quality gate, the measures and the
-  issues open in a tab, and the verdict is recorded in the ticket's history. A ticket with an
-  environment is scanned in its worktree.
-- **Implement** — right-click any ticket → **Implement…** builds a prompt for it (a template per
-  ticket type, the description inline, everything else by path), writes it to
-  `.bfast/implement/prompts/<id>.md`, and hands Claude Code one sentence naming that file, unsent:
-  in a new tab's input, or — with the CLI — typed on a terminal line, waiting for Enter. Nothing is
-  written into the ticket; the templates are files in `.bfast/implement/` you can edit. See
-  `docs/implement/`.
+- **From the Visual Studio Marketplace:** install
+  [BFAST](https://marketplace.visualstudio.com/items?itemName=HanhThong.bfast), or search for
+  *BFAST* in the Extensions view (`Ctrl+Shift+X` / `Cmd+Shift+X`). From a terminal:
+
+  ```bash
+  code --install-extension HanhThong.bfast
+  ```
+
+- **From a VSIX file:** download `bfast-<version>.vsix` from the latest
+  [release](https://github.com/HanhThong/bfast/releases/latest), then **Extensions → … → Install
+  from VSIX…**.
+
+Then click the **B** icon and **Init settings** to create `.vscode/bfast.json`.
+
+## A tour of the features
+
+### Tickets and the board
+
+A native tree of tickets with a live filter, per-type icons and status colours, loaded a level at a
+time. Each ticket opens in its own board tab: a markdown description with a formatting toolbar,
+images pasted or dropped into the ticket's `assets/` folder, links between tickets, and an
+append-only history. Uncommitted tickets are marked in the tree, and **Commit Ticket** commits one
+ticket's files and nothing else.
+
+### AI assistant
+
+Write a ticket's description with an agent and a skill you own as files under `.bfast/agents/`.
+Runs go through the `claude` CLI you already have (default) or the Claude Agent SDK, with the model
+picked per tab. An answer over existing text stops at a diff you approve, rewrite or cancel — it
+lands in the draft, never straight on disk.
+
+![The AI assistant's answer shown as a diff against the current description, with Approve, Rewrite and Cancel](web-docs/static/img/screens/ai-diff-review.png)
+
+### Break a ticket down
+
+**Generate stories** on an epic, **Generate acceptance criteria** on a story, **Generate test
+cases** on a criterion. A tab shows the proposed list; untick what you do not want or ask for
+changes in the same conversation ("split the third one"), and nothing is created until you say so.
+
+![Generate stories: four proposed stories, each ticked, a box to ask for changes, and Create 4 stories](web-docs/static/img/screens/generate-review.png)
+
+### Design documents
+
+Entity-relationship diagrams, sequence diagrams and low level designs as tabs on an epic or a
+story, drawn by the assistant as mermaid and rendered on the board. A workspace adds its own style
+by adding the skill that draws it.
+
+![An entity-relationship diagram of the quiz data model, drawn on the epic's board](web-docs/static/img/screens/design-erd.png)
+
+### UI design
+
+The assistant draws the screens a ticket adds as a **web page you can click through**, previewed
+at Desktop, Tablet and Phone widths. It looks at the project's earlier pages, the ticket's other
+designs and the running app first, so new screens keep one look. Ask for changes, then approve: the
+page is saved into the ticket as an HTML file.
+
+![An approved UI design on a story's board: the Quick Quiz home page, with chips to switch between the screens it draws](web-docs/static/img/screens/ui-design-approved.png)
+
+### Environments
+
+One disposable dev environment per story or epic: a `git worktree` on `story/<id>` / `epic/<id>`
+with its own ports and the repository's compose stack under a per-ticket project name, started,
+stopped and opened in a new window from the sidebar — plus a **master environment** for the
+workspace folder itself.
+
+![The Environments section: a running story environment with its ports and containers](web-docs/static/img/screens/env-running.png)
+
+### Run Tests
+
+Right-click any ticket to run every test case under it with your own test command. Each run is
+filed with its output, video and Playwright trace — played and browsed right on the board's
+**Tests** tab — and a verdict that moves a test case marks it done or blocked.
+
+![The Tests tab: two of three test cases passed, the run log, and the recorded run of the selected test](web-docs/static/img/screens/tests-tab.png)
+
+### Code Quality
+
+SonarQube, either deployed for you (BFAST runs the container and provisions its own password and
+tokens) or an instance you already have. Right-click an environment → **Run Scan**: the quality
+gate, the measures and the issues open in a tab, and the verdict is recorded in the ticket's
+history.
+
+![A scan's results: the quality gate, the measures and the issues, each linked to its line](web-docs/static/img/screens/scan-results.png)
+
+### Implement
+
+Right-click a ticket → **Implement…** builds a prompt for it from a template per ticket type —
+its description, its parents, children and designs by path — and hands Claude Code one sentence
+naming that file, in a new tab or on a terminal line, waiting for you to press Enter.
+
+![Implement with the Claude Code CLI: a terminal named after the ticket, the claude command typed and waiting for Enter](web-docs/static/img/screens/implement-cli-terminal.png)
+
+### MCP server
+
+Switch it on in Settings and any MCP client — Claude Code, VS Code, Codex — can read and change the
+workspace's tickets, design documents and settings, and start tests, scans and environments. Each
+group of tools is switched on separately, and every change made to a ticket is recorded in its
+history.
+
+![Claude Code listing an epic's tickets and their status through the BFAST MCP server](web-docs/static/img/screens/mcp-claude-read.png)
 
 ## On-disk format
 
@@ -89,6 +163,7 @@ with the **Init settings** button the sidebar shows until the file exists.
 
 | Key | Meaning |
 | --- | --- |
+| `version` | The workspace's BFAST format, written by BFAST. A file at `0.1.x`, or without one, is upgraded to `0.2.0` when it opens: the design skills its roles were missing are added. |
 | `trackerFolder` | Where tickets live, relative to the workspace. Default `.tracker`. |
 | `userName` | The author stamped on ticket history. |
 | `ai.provider` | `claude-cli` (default) or `claude-agent-sdk`. |

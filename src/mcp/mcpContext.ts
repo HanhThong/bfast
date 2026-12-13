@@ -635,7 +635,8 @@ function designSummaryOf(design: DesignSummary): McpDesignSummary {
 		style: design.style,
 		title: design.title,
 		fileName: design.fileName,
-		...(design.updatedAt === undefined ? {} : { updatedAt: design.updatedAt })
+		...(design.updatedAt === undefined ? {} : { updatedAt: design.updatedAt }),
+		...(design.page === undefined ? {} : { page: design.page })
 	};
 }
 
@@ -649,7 +650,12 @@ function designDocumentOf(document: DesignDocument): McpDesignDocument {
 }
 
 function styleOf(style: DesignStyle): McpDesignStyle {
-	return { id: style.id, label: style.label, prefix: style.prefix };
+	return {
+		id: style.id,
+		label: style.label,
+		prefix: style.prefix,
+		...(style.output === 'html' ? { output: 'html' as const } : {})
+	};
 }
 
 /** A `TicketDetail` is a `TicketSummary` already; this is only what to answer with. */

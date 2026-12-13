@@ -81,7 +81,8 @@ export function activate(context: vscode.ExtensionContext) {
 		ai,
 		tests,
 		implementPrompts: implement.prompts,
-		mcpPanel: mcp.panel
+		mcpPanel: mcp.panel,
+		environments: () => environments.store.list()
 	});
 
 	// In this order on every settings read: `onSettingsApplied` runs down it.

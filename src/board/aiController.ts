@@ -11,6 +11,7 @@
 //     guards the reply, since the conversation happened whether or not the tab
 //     is still listening.
 
+import * as path from 'path';
 import * as vscode from 'vscode';
 import {
 	composeInstruction,
@@ -20,9 +21,16 @@ import {
 } from '../ai/agent';
 import { AiCancelledError, AiError, type AiResult, type AiRun } from '../ai/aiProvider';
 import { editProvenance, provenance, sanitizeAiDescription } from '../ai/aiResult';
-import { designSessionKey, START_FRESH_HINT, usableSession } from '../ai/aiSessions';
+import {
+	designSessionKey,
+	START_FRESH_HINT,
+	UI_PROJECT_SESSION_KEY,
+	usableSession
+} from '../ai/aiSessions';
 import { buildPrompt } from '../ai/promptTemplate';
-import { ensureMermaidFence, resolveStyle } from '../design/designDocument';
+import { designOutput, ensureMermaidFence, resolveStyle, styleInSentence } from '../design/designDocument';
+import { extractHtmlDocument, referencesBlock, type UiReferences } from '../design/uiDesign';
+import { postPageState } from './pageState';
 import { errorMessage } from '../platform/errors';
 import { unhandled } from '../platform/exhaustive';
 import {
@@ -223,7 +231,56 @@ export class AiController {
 			sessionKey ? this.ai?.sessions?.get(sessionKey) : undefined,
 			ai.id
 		);
-		const resumeSessionId = continueSession && remembered ? remembered.sessionId : undefined;
+		let resumeSessionId = continueSession && remembered ? remembered.sessionId : undefined;
+
+		// An HTML style (UI Design) draws a page. Three things differ, all
+		// before the run: the page being refined goes in by path, the run is
+		// shown the project's earlier pages and the running application, and a
+		// page's *first* run forks the project's design conversation.
+		// docs/designs/ui-design.md.
+		const page = design && style && designOutput(style) === 'html';
+		const pages = this.designs?.pages;
+		if (page && !pages) {
+			this.host.post({ type: 'aiFailed', requestId, message: 'UI designs need a workspace folder.' });
+			return;
+		}
+		let references: UiReferences | undefined;
+		let pagePath: string | undefined;
+		let forkSession = false;
+		if (page && pages && design) {
+			const status = (tool: string) => this.host.post({ type: 'aiProgress', requestId, tool });
+			// What it is refining: the draft waiting, else the approved page, else
+			// nothing — the first draft. Workspace-relative, like every path the
+			// prompt names.
+			const draft = await pages.drafts.latest(id, design.id);
+			const approved = design.page ? await this.designs?.store.pageUri(id, design.id) : undefined;
+			const root = this.ai?.workingDirectory();
+			const current = draft?.uri ?? approved;
+			pagePath = current && root ? workspaceRelative(root, current.fsPath) : undefined;
+
+			status('Gathering reference material…');
+			references = await pages.references(id, design.id).catch((failure: unknown) => {
+				status(`No reference material: ${errorMessage(failure, 'it could not be gathered')}`);
+				return undefined;
+			});
+			if (references) {
+				status(describeReferences(references));
+				if (references.screenshotNote) {
+					status(references.screenshotNote);
+				}
+			}
+
+			// No conversation of this page's own yet: start from the project's.
+			// Forked, so this page's rounds of feedback never pile into it.
+			if (!remembered) {
+				const project = usableSession(this.ai?.sessions?.get(UI_PROJECT_SESSION_KEY), ai.id);
+				if (project) {
+					resumeSessionId = project.sessionId;
+					forkSession = true;
+					status(`Continuing from the project's UI design conversation (${project.at.slice(0, 16).replace('T', ' ')})`);
+				}
+			}
+		}
 
 		const settings = this.ai?.settings();
 		const context = {
@@ -270,11 +327,14 @@ export class AiController {
 						? {
 								design: {
 									title: design.title,
-									style: style.label.toLowerCase(),
-									body: design.body
+									style: styleInSentence(style.label),
+									body: design.body,
+									...(page ? { output: 'html' as const } : {}),
+									...(pagePath ? { pagePath } : {})
 								}
 							}
 						: {}),
+					...(references ? { references: referencesBlock(references) } : {}),
 					...(edits ? { edits: edits.policy } : {})
 				}),
 				ticket: context,
@@ -285,7 +345,11 @@ export class AiController {
 				maxTurns: aiMaxTurns(settings),
 				idleTimeoutMs: aiIdleTimeoutMs(settings),
 				...(edits ? { edits: edits.request } : {}),
-				...(resumeSessionId ? { resumeSessionId } : {})
+				...(resumeSessionId ? { resumeSessionId } : {}),
+				...(forkSession ? { forkSession: true } : {}),
+				...(references?.environment?.source
+					? { additionalDirectories: [references.environment.source] }
+					: {})
 			},
 			(progress) => {
 				// The log sees every event, whether or not the board is still
@@ -368,6 +432,19 @@ export class AiController {
 				at: new Date().toISOString()
 			});
 		}
+		// A fork BFAST chose on its own whose conversation no longer exists: it is
+		// forgotten for the user — they never ticked anything — and the next press
+		// starts fresh. Only then: a rate limit, an idle timeout or a missing login
+		// fails a fresh run just the same, and forgetting the project's
+		// conversation over one would lose its visual language for nothing.
+		const projectSessionGone =
+			forkSession &&
+			!outcome.ok &&
+			outcome.error instanceof AiError &&
+			outcome.error.code === 'session-not-found';
+		if (projectSessionGone) {
+			await this.ai?.sessions?.clear?.(UI_PROJECT_SESSION_KEY);
+		}
 		if (designId) {
 			this.postAiSession(id, designId);
 		}
@@ -401,6 +478,26 @@ export class AiController {
 			await edits?.dispose();
 		}
 
+		// A page run's draft is filed before the `stale` check below, whether or
+		// not this tab is still listening: it lives on disk outside the tracker, the
+		// run was paid for, and the next time the document opens it is there to
+		// approve. Only the posts that follow depend on someone listening.
+		let filed: { note: string } | { missing: true } | { error: unknown } | undefined;
+		if (outcome.ok && page && pages && design) {
+			const html = extractHtmlDocument(outcome.result.text);
+			if (!html) {
+				filed = { missing: true };
+			} else {
+				const note = provenance(agent.name, skill?.name, ai.label, outcome.result.meta, instruction);
+				try {
+					await pages.drafts.add(id, design.id, html, { instruction, note });
+					filed = { note };
+				} catch (failure) {
+					filed = { error: failure };
+				}
+			}
+		}
+
 		try {
 			if (this.stale(requestId)) {
 				return;
@@ -420,7 +517,14 @@ export class AiController {
 				this.host.post({
 					type: 'aiFailed',
 					requestId,
-					message: resumeSessionId ? `${failure} ${START_FRESH_HINT}` : failure,
+					message: projectSessionGone
+						? `${failure} The project's UI design conversation could not be continued, so it ` +
+							'was forgotten — press Generate again to start fresh.'
+						: forkSession
+							? failure
+							: resumeSessionId
+							? `${failure} ${START_FRESH_HINT}`
+							: failure,
 					code: outcome.error instanceof AiError ? outcome.error.code : undefined,
 					...(edited.length ? { edited } : {})
 				});
@@ -428,6 +532,38 @@ export class AiController {
 			}
 
 			const { result } = outcome;
+			const note = provenance(agent.name, skill?.name, ai.label, result.meta, instruction);
+
+			if (page && pages && design && filed) {
+				// A page never touches the markdown draft: it was filed above as a
+				// draft of its own, outside the tracker, and only Approve writes the
+				// ticket.
+				if ('missing' in filed || 'error' in filed) {
+					this.host.post({
+						type: 'aiFailed',
+						requestId,
+						message:
+							'missing' in filed
+								? 'The answer did not contain an HTML page. Ask again — the skill wants the page ' +
+									'alone, from <!DOCTYPE html> to </html>.'
+								: errorMessage(filed.error, 'The page could not be saved as a draft.'),
+						...(edited.length ? { edited } : {})
+					});
+					return;
+				}
+				await postPageState(this.host, this.designs!.store, pages.drafts, id, design.id);
+				this.host.post({
+					type: 'aiResult',
+					requestId,
+					text: '',
+					note: filed.note,
+					design: design.id,
+					page: true,
+					...(edited.length ? { edited } : {})
+				});
+				return;
+			}
+
 			// Sanitised here rather than in the provider, so every implementation gets
 			// the same cleanup instead of each having to remember it. A design run
 			// sanitises against the *document's* title — otherwise a `# Login flow`
@@ -443,7 +579,7 @@ export class AiController {
 				type: 'aiResult',
 				requestId,
 				text,
-				note: provenance(agent.name, skill?.name, ai.label, result.meta, instruction),
+				note,
 				...(designId ? { design: designId } : {}),
 				...(edited.length ? { edited } : {})
 			});
@@ -477,6 +613,21 @@ export class AiController {
 		});
 	}
 
+	/**
+	 * A page was approved: the conversation that drew it becomes the project's
+	 * UI design conversation, the one the next new page forks. The latest
+	 * approval wins — it is the freshest statement of the product's look.
+	 */
+	async promotePageSession(id: string, design: string): Promise<void> {
+		const session = usableSession(
+			this.ai?.sessions?.get(designSessionKey(id, design)),
+			this.ai?.provider.id
+		);
+		if (session) {
+			await this.ai?.sessions?.set(UI_PROJECT_SESSION_KEY, session);
+		}
+	}
+
 	/** True when this reply belongs to a run the panel has already moved past. */
 	private stale(requestId: string): boolean {
 		return this.host.isDisposed() || this.activeRun?.requestId !== requestId;
@@ -490,4 +641,27 @@ export class AiController {
 	private async designSkillFor(agent: AgentDefinition, style: string) {
 		return this.ai?.designSkill(agent, style);
 	}
+}
+
+/** Forward slashes, relative to the run's working directory — how the prompt names a path. */
+function workspaceRelative(root: string, file: string): string {
+	return path.relative(root, file).split(path.sep).join('/');
+}
+
+/** One log line: what the run is being shown, so the user can tell it looked. */
+function describeReferences(references: UiReferences): string {
+	const parts: string[] = [];
+	if (references.pages.length > 0) {
+		parts.push(`${references.pages.length} earlier page${references.pages.length === 1 ? '' : 's'}`);
+	}
+	if (references.documents.length > 0) {
+		parts.push(`${references.documents.length} design document${references.documents.length === 1 ? '' : 's'}`);
+	}
+	if (references.environment) {
+		parts.push(`environment ${references.environment.id}`);
+	}
+	if (references.screenshots.length > 0) {
+		parts.push(`${references.screenshots.length} screenshot${references.screenshots.length === 1 ? '' : 's'}`);
+	}
+	return parts.length > 0 ? `References: ${parts.join(', ')}` : 'References: none yet — a first design';
 }

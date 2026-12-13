@@ -18,6 +18,7 @@ import {
 	AGENT_EXTENSION,
 	RESOURCES_FOLDER,
 	SKILL_FILE,
+	missingBuiltIns,
 	parseAgent,
 	parseSkill,
 	resolveDesignSkill,
@@ -27,6 +28,7 @@ import {
 	stylesFromAgents,
 	type AgentDefinition,
 	type AgentSkill,
+	type MissingBuiltIn,
 	type SkillKind,
 	type SkillResource
 } from './agent';
@@ -650,6 +652,73 @@ export class AgentStore {
 		} catch {
 			// Nothing to do about it here — `list()` falls back to the bundled ones.
 		}
+	}
+
+	/**
+	 * The shipped roles and skills this workspace's `.bfast/agents/` lacks —
+	 * `missingBuiltIns` is the rule. Reads, never seeds: a folder that has never
+	 * existed simply answers with every role.
+	 */
+	async missingBuiltIns(): Promise<MissingBuiltIn[]> {
+		const folder = this.folderUri();
+		if (!folder) {
+			return [];
+		}
+		return missingBuiltIns(await this.bundled(), await this.readAgents(folder));
+	}
+
+	/**
+	 * Copies what `missingBuiltIns` named, from the templates the extension
+	 * ships — the seeding copy, one piece at a time. **Never overwrites**: a role
+	 * file or a skill folder already at the target is left exactly as it is and
+	 * reported as skipped (a folder whose `SKILL.md` will not parse is still the
+	 * user's). Answers workspace-relative paths, for the message that says what
+	 * happened.
+	 */
+	async addBuiltIns(
+		items: readonly MissingBuiltIn[]
+	): Promise<{ added: string[]; skipped: string[] }> {
+		const folder = this.folderUri();
+		if (!folder) {
+			throw new Error('Open a folder before adding agents.');
+		}
+		const added: string[] = [];
+		const skipped: string[] = [];
+		await vscode.workspace.fs.createDirectory(folder);
+
+		const copySkill = async (role: string, skill: string) => {
+			const target = vscode.Uri.joinPath(folder, role, skill);
+			const path = `${AGENTS_FOLDER}/${role}/${skill}/`;
+			if ((await this.readDirectory(target)) !== undefined) {
+				skipped.push(path);
+				return;
+			}
+			await this.copyTree(this.templateUri(TEMPLATE_SKILLS, skill), target);
+			added.push(path);
+		};
+
+		for (const item of items) {
+			if (item.kind === 'skill') {
+				await copySkill(item.role, item.skill);
+				continue;
+			}
+			const file = vscode.Uri.joinPath(folder, `${item.role}${AGENT_EXTENSION}`);
+			const path = `${AGENTS_FOLDER}/${item.role}${AGENT_EXTENSION}`;
+			if (await this.exists(folder, item.role)) {
+				skipped.push(path);
+			} else {
+				const role = await this.read(this.templateUri(TEMPLATE_AGENTS, `${item.role}${AGENT_EXTENSION}`));
+				if (role === undefined) {
+					continue;
+				}
+				await this.write(file, role);
+				added.push(path);
+			}
+			for (const skill of item.skills) {
+				await copySkill(item.role, skill);
+			}
+		}
+		return { added, skipped };
 	}
 
 	/**

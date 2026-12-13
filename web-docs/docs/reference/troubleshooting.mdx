@@ -76,6 +76,22 @@ files, which is recorded in their history.
 
 Set **Settings → AI assistant → Language**.
 
+### A role has no design skill, or a shipped role is missing
+
+Your workspace was set up with an older BFAST. Run **BFAST: Add missing built-in roles and
+skills** and keep ticked what you want. For design skills this also happens on its own once,
+when BFAST upgrades `bfast.json` to version `0.2.0`.
+
+### "BFAST upgraded this workspace to version 0.2.0"
+
+BFAST added the design skills your roles were missing and set `"version": "0.2.0"` in
+`.vscode/bfast.json`. Review and commit both.
+
+When your roles already had every design skill, or you had deleted the built-in roles, the
+message reads *"BFAST updated .vscode/bfast.json to version 0.2.0. Nothing else needed
+changing"* instead. Only that one line of the file changed: commit it with your next change. If the message comes back every time you open the
+workspace, BFAST cannot write `bfast.json` (read-only folder?). The skills were added anyway.
+
 ### "Generate Test Cases…" is refused
 
 The acceptance criterion must contain Given, When and Then.
@@ -198,6 +214,52 @@ A scan needs a folder. Create the ticket's environment, or use **Scan Workspace*
 
 SonarQube Community Edition analyses a single branch per project. The history entry on each
 ticket records what was measured at the time.
+
+## UI design
+
+### "The answer did not contain an HTML page"
+
+The assistant answered without a page — usually a question or an apology. Read its log, then
+run again with a clearer request. If your role has its own copy of the *design-ui-design* skill,
+make sure it still ends by asking for the page alone.
+
+### The page looks unstyled or images are missing
+
+The preview blocks everything from the network. The draft lists what the page tried to load.
+Click **Request changes…** and ask for it to be inlined: CSS in a `<style>`, icons as inline
+SVG, a system font.
+
+### "This page uses inline event handlers"
+
+Some controls are wired with attributes such as `onclick="…"`. The preview runs only the
+page's `<script>` blocks, so those controls do nothing in the tab. **Open in browser** shows
+them working. To fix the page, click **Request changes…** and ask for the handlers to be
+added from the script with `addEventListener`.
+
+### "Not logged in · Please run /login"
+
+The Claude Code CLI on this machine has no account signed in. Run `claude` in a terminal and
+sign in, or store a key with **BFAST: Set AI API key**. (Earlier versions went back to **Generate** without showing this message when a run
+failed on a design tab.)
+
+### The log says "No screenshot"
+
+The run went on without one. The message says why:
+
+- *no Playwright in node_modules* — add `@playwright/test` or `playwright` to the workspace;
+- *executable doesn't exist* — run `npx playwright install chromium`;
+- no message about the environment at all — it is not running, so there was nothing to
+  screenshot. Start it from the Environments section.
+
+### "The project's UI design conversation could not be continued"
+
+The conversation behind the last approved page is gone, for example because it was approved
+on another machine. BFAST has forgotten it; click **Generate** again to start fresh.
+
+### "Open in browser" does nothing in a remote window
+
+The page is on the remote machine. Use **Open HTML** instead, or open the file from the
+remote's file explorer.
 
 ## Implement
 

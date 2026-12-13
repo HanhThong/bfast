@@ -22,7 +22,7 @@ export function DesignStylesPanel({ agents }: { agents: AgentDefinition[] }) {
 			<p className="settings-hint">
 				A style is a design skill. Each role that can draw one holds the skill under{' '}
 				<code>.bfast/agents/&lt;role&gt;/design-&lt;style&gt;/</code>: its <code>SKILL.md</code>{' '}
-				and, under <code>resources/</code>, the expected output the assistant is shown. The two
+				and, under <code>resources/</code>, the expected output the assistant is shown. The
 				built-in styles are drawn by every role — with the shipped skill unless the role has
 				its own. A new tab starts empty, with the assistant open to be told what to draw.
 			</p>
@@ -72,6 +72,11 @@ function StyleCard({ style, agents }: { style: DesignStyle; agents: AgentDefinit
 						{builtIn ? 'Built in — every role can draw it' : `Declared by ${holders[0]?.agent.name ?? 'no role'}`}
 						{' · '}
 						files start with <code>{style.prefix}-1-…</code>
+						{style.output === 'html' && (
+							<>
+								{' · '}an HTML page beside each, approved from the board
+							</>
+						)}
 					</span>
 				</div>
 				{!everyone && (

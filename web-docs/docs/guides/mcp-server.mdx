@@ -30,9 +30,10 @@ It is **off by default**. Nothing listens until you switch it on.
 5. Click **Save**.
 
 The tab stays open and shows the result under **Status**: *Running — serving read, write,
-status.* and the address, by default `http://127.0.0.1:7711/mcp`, with a **Copy** button.
+status.* and the address, by default `http://127.0.0.1:7711/mcp`, with a **Copy** button. (The
+screenshots on this page use port 7712.)
 
-![The MCP server tab after saving: port 7711, This machine only, three functions ticked, and Status Running at http://127.0.0.1:7711/mcp](/img/screens/mcp-settings-on.png)
+![The MCP server tab after saving: port 7712, This machine only, three functions ticked, and Status Running at http://127.0.0.1:7712/mcp](/img/screens/mcp-settings-on.png)
 
 **Saving is the only control.** Save with the server on and it starts or restarts; save with
 it off and it stops. Closing the window stops it.
@@ -113,13 +114,13 @@ claude -p "Using the bfast MCP server, list the tickets under EP-1 with their st
 
 The agent calls `list_tickets` and `get_ticket` and answers from the live tracker:
 
-![Claude Code in the terminal answering with a table of every ticket under EP-1 and its status](/img/screens/mcp-claude-read.png)
+![Claude Code in the terminal listing every ticket under EP-1 with its status, then pointing out two statuses that do not match the tickets beneath them](/img/screens/mcp-claude-read.png)
 
 A write works the same way, provided its function is switched on — here **Change a ticket's
 status**:
 
 ```bash
-claude -p "Using the bfast MCP server, move ST-1.3 to in-progress." \
+claude -p "Using the bfast MCP server, set ST-1.3 to in-progress." \
   --mcp-config .mcp.json \
   --allowedTools "mcp__bfast__set_ticket_status"
 ```
@@ -129,7 +130,7 @@ claude -p "Using the bfast MCP server, move ST-1.3 to in-progress." \
 The sidebar repaints, and the ticket's **History** tab records the change under your
 `userName`, with the comment *Set over the BFAST MCP server.*:
 
-![The board of ST-1.3: status In progress, and a history entry todo → in-progress with the comment Set over the BFAST MCP server](/img/screens/mcp-history-entry.png)
+![The board of ST-1.3: status In progress, and a history entry done → in-progress with the comment Set over the BFAST MCP server](/img/screens/mcp-history-entry.png)
 
 With the **settings** function on, an agent can also set up testing — for example
 *"Add a service 'orders' in services/orders that needs the orders and postgres compose

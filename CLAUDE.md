@@ -509,7 +509,15 @@ skill — and is the single address for "what actually gets sent".
   folders when `.bfast/agents` has **never existed**, so the first visit to the settings form makes them
   real files the user can read and change. It keys on the folder being *absent*, not empty: an empty
   folder means someone deleted them on purpose, and putting them back would be the extension arguing
-  with the user.
+  with the user. What was shipped
+  *after* a workspace was seeded reaches it two ways, both never overwriting and both keyed on
+  `missingBuiltIns` in `agent.ts` (a shipped role with no file is missing whole; one with a file
+  is missing a skill only when nothing of its own does that job — same folder, same (kind, type),
+  or for a design skill the same `style` — since a second one would shadow or be shadowed;
+  user-written roles are never touched): **Add missing built-in roles and skills**
+  (`bfast.addMissingBuiltIns`, a ticked multi-select, unticking is how a deleted role stays
+  deleted), and the **settings-version upgrade** below, which copies design skills only and
+  only into roles the workspace still has. docs/settings-version.md is the spec.
 - **Which skill runs is not a choice** — a type decides it — so the board names it under the
   agent picker, using the same pure `resolveSkill` the host calls. That is the only way to tell what
   will happen before pressing Generate, and it names the file to go and edit when the shape is wrong.
@@ -719,8 +727,8 @@ skill — and is the single address for "what actually gets sent".
   goes from ~0.3MB to ~3.6MB minified, and the other three entry points are untouched, since
   `markdown.tsx` is reached only from `ticketDetail.tsx`.
 - **Technical design** — an epic or story board grows a tab per design document: **+** on the tab bar,
-  pick a style, name it. Three styles ship (Entity-Relationship Diagram, Sequence Diagram, Low Level
-  Design), and **a style
+  pick a style, name it. Four styles ship (Entity-Relationship Diagram, Sequence Diagram, Low Level
+  Design, UI Design), and **a style
   is a design skill**: there is no `design` block in `bfast.json`, a workspace adds a style by adding
   the skill that knows how to draw it, and `stylesFromAgents` in [agent.ts](src/ai/agent.ts) is the one
   rule the board's **+** menu, the store and the settings form all read — `BUILT_IN_STYLES` first, then
@@ -732,7 +740,40 @@ skill — and is the single address for "what actually gets sent".
   document render: each diagram in its own fence, and no fence around the whole answer (a wrapped
   answer that carries no mermaid is the one shape `ensureMermaidFence` cannot rescue). Hence the
   "exactly one fence" assertion in [bundledAgents.test.ts](src/test/bundledAgents.test.ts) names the
-  two picture styles instead of iterating `BUILT_IN_STYLES`. A
+  two picture styles instead of iterating `BUILT_IN_STYLES`.
+  **UI Design is a page, not markdown** — `DesignStyle.output: 'html'` (a skill's `output: html`,
+  written back only when it is `html`), **docs/designs/ui-design.md is the spec**. The `.mdx` keeps
+  the identity and becomes a *design log*; the page is the `.html` with the same stem
+  (`htmlFileName`, derived, never recorded — `parseDesignFileName` matches `.mdx` only, so it is
+  never a document of its own), renamed and trashed with it inside the store's queue. A run's answer
+  goes through `extractHtmlDocument` into a **draft** under `.bfast/ui-drafts/<ticket>/<design>/`
+  (`UiDraftStore`, a folder that `.gitignore`s itself) — never the tracker — and only **Approve**
+  (`pageApprove` → `DesignStore.approvePage`) writes the `.html`, appends `pageLogEntry` to the
+  `.mdx`, bumps the *document's* `updatedAt` and files `designed`. The tab (`pagePane.tsx`) shows it
+  in `<iframe sandbox="allow-scripts …">` **without `allow-same-origin`**, by **`srcdoc`** with the
+  board's own nonce stamped on the page's `<script>` tags (`withScriptNonce`) — measured in a real
+  VS Code, not chosen: a `src` webview uri is a nested-frame navigation the webview's service
+  worker never serves (the frame lands on `chrome-error://`), and `blob:`/`data:` inherit the
+  board's nonce-only CSP exactly as `srcdoc` does. The nonce is safe because the sandbox keeps
+  the page out of the board, the one other document holding that policy; what it cannot cover is
+  an `onclick="…"` attribute, so the skill asks for listeners and `inlineHandlers` makes the tab
+  say so. The page travels as text on `designPage` (`PageView.html`) carrying `UI_PAGE_CSP` (no
+  network), stamped into each draft as filed and into the approved page on its way out, so the
+  ticket's file stays as committed; the board's CSP has no `frame-src`, which a `srcdoc` ignores.
+  `gatherUiReferences` hands the run, **by path**, earlier pages
+  (nearest first — this ticket, ancestors, children, siblings, then anywhere —
+  `MAX_REFERENCE_PAGES`), the ticket's other design documents, the environment's
+  worktree (`AiRequest.additionalDirectories` → `--add-dir`) and a screenshot the **host** takes with
+  the workspace's own Playwright (`uiScreenshot.ts`, best-effort) — the agent's tools do not change.
+  A page with no conversation of its own forks the project's (`UI_PROJECT_SESSION_KEY`,
+  `AiRequest.forkSession` → `--fork-session`), which Approve repoints (`promotePageSession`); a
+  fork whose conversation is gone (`AiErrorCode` `session-not-found`, read off the CLI's stderr
+  by `missingSession`) is `SessionStore.clear`ed, since BFAST chose it, not the user — any other
+  failure keeps it. The board reads only messages from VS Code's webview shell
+  (`shared/messageSource.ts`, found through `frameElement`: VS Code points the document's own
+  `parent` at itself), so a page's `parent.postMessage` is never a host message; Approve
+  carries the shown draft's `runId` and is refused if a newer one landed. `postPageState`
+  (`designPage`) is the one message for the page's state, posted by both controllers. A
   design skill's folder is an ordinary skill folder — `SKILL.md` and `resources/expected-output.md` —
   and nothing more: **a new document is created empty**, and the board opens its tab with the AI
   assistant already open asking what to draw (`designSaved` for a document not yet in the list →
@@ -1795,6 +1836,20 @@ skill — and is the single address for "what actually gets sent".
   is the `vscode` half (`workspace.fs` read/write, creates `.vscode` and the tracker folder, caches
   `current` and fires `onDidChange`). The host re-validates every `saveSettings` message rather than
   trusting the webview with a path.
+  **`version`** ([settingsVersion.ts](src/settings/settingsVersion.ts), Node-free) is the
+  *workspace's* format, not the extension's: absent reads as `LEGACY_SETTINGS_VERSION` (`0.1.0`),
+  `SETTINGS_VERSION` is `0.2.0`, and it is written first in the file and only when known — so a
+  file without one stays byte-identical until upgraded. It is **host-owned**: `SettingsPanel.save`
+  drops the form's copy, writing `SETTINGS_VERSION` for a new file and the file's own for an
+  existing one (a stale tab must not write it down); the MCP settings tools spread `current`, so
+  they keep it. `WORKSPACE_UPGRADES` is the table — `0.1.x → 0.2.0` is the `design-skills` step —
+  and `pendingUpgrade` answers nothing for a current *or newer* file. `aiModule`'s
+  `onSettingsApplied` runs [workspaceUpgrade.ts](src/ai/workspaceUpgrade.ts) (`vscode`-free,
+  `Pick`ed deps), one at a time since its own write fires the next read: re-read, run the steps,
+  write the version **last** so a failed step is retried on the next read — every step only adds
+  what is missing. A message follows **every** upgrade, a version-only one included (the file is
+  committed; an unannounced change turns up in `git status` unexplained). docs/settings-version.md
+  is the spec.
   The form is a frame ([settingsForm.tsx](src/webview/components/settingsForm.tsx)) over
   [settings/](src/webview/components/settings/): `useSettingsForm` holds the one `BfastSettings` object and
   its validation, each tab is a component given that state, and `SETTINGS_TABS` is the tab bar.

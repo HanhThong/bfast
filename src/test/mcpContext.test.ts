@@ -622,7 +622,7 @@ suite('MCP context', () => {
 		assert.deepStrictEqual(listed.designs, []);
 		assert.deepStrictEqual(
 			listed.styles.map((style) => style.prefix),
-			['ERD', 'SEQ', 'LLD']
+			['ERD', 'SEQ', 'LLD', 'UI']
 		);
 
 		// By prefix, any case; a bare diagram is fenced so it renders.

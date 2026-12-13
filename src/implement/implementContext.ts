@@ -9,7 +9,7 @@
 
 import * as path from 'path';
 import type * as vscode from 'vscode';
-import { labelFromStyleId } from '../design/designDocument';
+import { styleLabelFor } from '../design/designDocument';
 import type { DesignStore } from '../design/designStore';
 import { buildTree, findNode, type TicketNode } from '../data/ticketTree';
 import type { TicketStore } from '../data/ticketStore';
@@ -136,9 +136,10 @@ export async function buildImplementPrompt(
 			designs.push({
 				id: design.id,
 				title: design.title,
-				style: labelFromStyleId(design.style),
+				style: styleLabelFor(design.style),
 				ticketId: owner.id,
-				path: `${relative(ownerFolder)}/${design.fileName}`
+				path: `${relative(ownerFolder)}/${design.fileName}`,
+				...(design.page ? { pagePath: `${relative(ownerFolder)}/${design.page}` } : {})
 			});
 		}
 	}

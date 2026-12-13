@@ -7,6 +7,7 @@ import type { TraceReport } from '../shared/playwrightTrace';
 import { toggleAiPanel } from '../shared/aiPanel';
 import { markReviewStale, needsReview, openReview, type AiReview } from '../shared/aiReview';
 import { applyTextEdit, imageMarkdown, insertText } from '../shared/markdownFormat';
+import type { PageState } from './components/pagePane';
 import { TicketDetailPane } from './components/ticketDetail';
 import type { ImageSource } from './imageInsert';
 import { channel, designTab, designTabId, getState, setState, type DetailTab } from './vscodeApi';
@@ -152,6 +153,12 @@ export interface DesignState {
 	 * away — the board keeps one, the way it keeps one run.
 	 */
 	review?: AiReview & { design: string };
+	/**
+	 * An HTML style's pages, by document id: the approved page and the draft
+	 * waiting, as the host last said on `designPage`. Keyed rather than one
+	 * slot, so switching tabs and back does not flash "Loading…".
+	 */
+	pages: Record<string, PageState>;
 }
 
 /** Said rather than swallowed: the file really is on disk by this point. */
@@ -171,7 +178,8 @@ const EMPTY_DESIGNS: DesignState = {
 	styles: [],
 	mode: 'view',
 	draft: '',
-	staleOnDisk: false
+	staleOnDisk: false,
+	pages: {}
 };
 
 /** Where an image should land, and what the draft looked like when it was asked for. */
@@ -494,12 +502,36 @@ export function App() {
 					break;
 				}
 
+				case 'designPage': {
+					if (message.id !== ticketRef.current?.id) {
+						break;
+					}
+					setDesigns((state) => ({
+						...state,
+						pages: {
+							...state.pages,
+							[message.design]: {
+								...(message.approved ? { approved: message.approved } : {}),
+								...(message.draft ? { draft: message.draft } : {}),
+								drafts: message.drafts
+							}
+						},
+						error: undefined
+					}));
+					break;
+				}
+
 				case 'designError': {
 					if (message.id !== ticketRef.current?.id) {
 						break;
 					}
 					setDesigns((state) => ({
 						...state,
+						// An approve or a discard that failed is no longer in flight.
+						pages:
+							message.design && state.pages[message.design]
+								? { ...state.pages, [message.design]: { ...state.pages[message.design], busy: false } }
+								: state.pages,
 						error: message.message,
 						// Back to the editor with the text intact, so nothing is lost.
 						mode: state.mode === 'saving' ? 'edit' : state.mode
@@ -622,6 +654,14 @@ export function App() {
 					aiRunRef.current = undefined;
 					setAiState({ status: 'idle' });
 
+					if (message.page) {
+						// A page run. Its draft is filed by the host and arrived on
+						// `designPage`; nothing goes near a markdown draft or a review.
+						setAiEdited(message.edited ?? []);
+						setAiOpen(false);
+						break;
+					}
+
 					if (run.design !== undefined) {
 						const designId = run.design;
 						setAiEdited(message.edited ?? []);
@@ -722,11 +762,19 @@ export function App() {
 					}
 					// A stopped or failed run's edits are on disk all the same.
 					setAiEdited(message.edited ?? []);
+					const failedDesign = aiRunRef.current.design;
 					aiRunRef.current = undefined;
 					setAiState({ status: 'idle' });
-					// Absent when the user cancelled: they know, so say nothing.
+					// Absent when the user cancelled: they know, so say nothing. A design
+					// run's failure goes to the design tab's own error: the board-level one
+					// renders on the Description tab only, so it would vanish silently.
 					if (message.message) {
-						setError(message.message);
+						const failure = message.message;
+						if (failedDesign) {
+							setDesigns((state) => ({ ...state, error: failure }));
+						} else {
+							setError(failure);
+						}
 					}
 					break;
 				}
@@ -1260,6 +1308,7 @@ export function App() {
 		aiRunRef.current = { requestId, ticketId: current.id, ...(design ? { design } : {}) };
 		setAiState({ status: 'running', requestId, note: 'Starting…', activity: [] });
 		setError(undefined);
+		setDesigns((state) => (state.error ? { ...state, error: undefined } : state));
 		setAiEdited([]);
 		postMessage({
 			type: 'aiGenerate',
@@ -1420,6 +1469,48 @@ export function App() {
 		});
 	}, []);
 
+	/** An HTML style's page: approve the draft into the ticket, or throw it away. */
+	const pageAction = useCallback((type: 'pageApprove' | 'pageDiscard') => {
+		const current = ticketRef.current;
+		const state = designsRef.current;
+		const design = designTabId(tabRef.current);
+		// The draft on screen, by run: the host refuses it if a newer one landed.
+		const runId = design ? state.pages[design]?.draft?.runId : undefined;
+		if (!current || !design || (type === 'pageApprove' && !runId)) {
+			return;
+		}
+		setDesigns((previous) => ({
+			...previous,
+			error: undefined,
+			pages: previous.pages[design]
+				? { ...previous.pages, [design]: { ...previous.pages[design], busy: true } }
+				: previous.pages
+		}));
+		if (type === 'pageApprove') {
+			// The document's own token, the one `designSave` carries: an approve
+			// over a design log someone else just moved is refused, not merged.
+			const updatedAt = state.documents.find((document) => document.id === design)?.updatedAt;
+			postMessage({
+				type,
+				id: current.id,
+				design,
+				runId: runId!,
+				...(updatedAt ? { baseUpdatedAt: updatedAt } : {})
+			});
+			postMessage({ type: 'editStarted', id: current.id });
+		} else {
+			postMessage({ type, id: current.id, design });
+		}
+	}, []);
+
+	const openPage = useCallback((which: 'approved' | 'draft', target: 'browser' | 'editor') => {
+		const current = ticketRef.current;
+		const design = designTabId(tabRef.current);
+		if (current && design) {
+			postMessage({ type: 'pageOpen', id: current.id, design, which, target });
+		}
+	}, []);
+
 	const requestDesignImage = useCallback(
 		(source: ImageSource, start: number, end: number) => {
 			const open = designsRef.current.open;
@@ -1490,6 +1581,12 @@ export function App() {
 				onDesignReviewApprove={approveDesignReview}
 				onDesignReviewRewrite={rewriteAiReview}
 				onDesignReviewDiscard={discardDesignReview}
+				onPageApprove={() => pageAction('pageApprove')}
+				onPageDiscard={() => pageAction('pageDiscard')}
+				// Asking for changes is a run like any other on this tab: the panel
+				// opens empty, and the conversation the draft came from is offered.
+				onPageRequestChanges={rewriteAiReview}
+				onPageOpen={openPage}
 				onDraftChange={setDraft}
 				onEdit={startEdit}
 				onCancel={cancelEdit}

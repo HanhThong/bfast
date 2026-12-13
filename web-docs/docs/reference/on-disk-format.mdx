@@ -156,6 +156,10 @@ Files in the ticket's folder named `<PREFIX>-<number>-<Slug>.mdx`, such as
 `SEQ-2-Password_reset.mdx`. Each has its own small frontmatter — `title`, `style`, `createdBy`,
 `createdAt`, `updatedAt` — followed by markdown.
 
+A [UI design](../guides/ui-design.mdx) is a pair with the same name: the `.mdx` holds the design
+log, and the approved page is the `.html` beside it, such as `UI-1-Sign_in_screen.html`. Rename
+or delete them together.
+
 ## What lives outside the tracker
 
 | Path | Contents |
@@ -164,6 +168,7 @@ Files in the ticket's folder named `<PREFIX>-<number>-<Slug>.mdx`, such as
 | `.bfast/agents/` | [Agent roles and skills](../guides/agents-and-skills.mdx) |
 | `.bfast/implement/` | [Implement templates and rendered prompts](../guides/implement.mdx) |
 | `.bfast/test-results/<TC id>/<run id>/` | [Test runs](../guides/run-tests.mdx): `run.json`, `output.log`, evidence |
+| `.bfast/ui-drafts/<ticket>/<design>/` | [UI design](../guides/ui-design.mdx) drafts waiting for approval, and screenshots. Ignored by git on its own |
 | `<worktrees folder>/<workspace-slug>/` | [Environment](../guides/environments.mdx) worktrees, outside the repository |
 
 ## Editing by hand

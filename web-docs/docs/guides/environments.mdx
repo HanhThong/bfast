@@ -12,7 +12,7 @@ project name and its own ports. Several run side by side without colliding.
 ticket ST-1.2  ↔  worktree on branch story/ST-1.2  ↔  compose project bfast-st-1-2
 ```
 
-![The Environments section with a running environment, its two ports and two containers](/img/screens/env-running.png)
+![The Environments section with ST-1.2 running: its two ports and three containers](/img/screens/env-running.png)
 
 ## Before you start
 
@@ -24,26 +24,31 @@ You need:
 - a compose file that takes every host port from a variable. See
   [The Docker Compose contract](./compose-contract.mdx).
 
-The walkthrough below uses a small shop with two services, `web` (nginx) and `api` (Node):
+The walkthrough below uses the Quick Quiz demo, which has three services: `web` (nginx, the
+only way in), `api` and `postgres`. Trimmed to the lines that matter here:
 
 ```yaml title="docker-compose.yml"
 services:
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "127.0.0.1:${DB_PORT:?}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    environment:
+      DATABASE_URL: postgres://quiz:quiz@postgres:5432/quiz
   web:
-    image: nginx:1.27-alpine
+    build:
+      context: .
+      dockerfile: services/web/Dockerfile
     ports:
       - "${WEB_PORT:?}:80"
-    volumes:
-      - ./public:/usr/share/nginx/html:ro
-  api:
-    image: node:22-alpine
-    working_dir: /app
-    command: node api/server.js
-    environment:
-      API_PORT: "3000"
-    ports:
-      - "${API_PORT:?}:3000"
-    volumes:
-      - ./api:/app/api:ro
+volumes:
+  db-data:
 ```
 
 ## Step by step: your first environment
@@ -53,20 +58,20 @@ services:
 1. Open the BFAST settings (gear in the **Tickets** title bar) and select the
    **Environments** tab.
 2. In **Port variables**, type the variables your compose file reads, separated by commas:
-   `WEB_PORT, API_PORT`. The line under the field confirms what will be allocated.
+   `WEB_PORT, DB_PORT`. The line under the field confirms what will be allocated.
 3. In **Main port**, pick the port a developer opens — here `WEB_PORT`. Left on *First
    variable*, it is the first name in the list.
 4. Leave **Port range** (`20000`–`20999`), **Compose file** (`docker-compose.yml`) and
    **Worktrees folder** empty unless you need something else.
 5. Click **Save**.
 
-![Settings → Environments with WEB_PORT and API_PORT as port variables and WEB_PORT as the main port](/img/screens/env-settings.png)
+![Settings → Environments with WEB_PORT and DB_PORT as port variables and WEB_PORT as the main port](/img/screens/env-settings.png)
 
 The result in `.vscode/bfast.json`:
 
 ```json
 "environments": {
-  "portVariables": ["WEB_PORT", "API_PORT"],
+  "portVariables": ["WEB_PORT", "DB_PORT"],
   "mainPort": "WEB_PORT"
 }
 ```
@@ -78,12 +83,12 @@ and `.vscode/bfast.json` before creating an environment:
 
 ```bash
 git add docker-compose.yml .vscode/bfast.json
-git commit -m "Run the shop in BFAST environments"
+git commit -m "Run Quick Quiz in BFAST environments"
 ```
 
 ### 3. Create the environment
 
-1. In **Tickets**, right-click a story or an epic — here **ST-2 Sign in with email**.
+1. In **Tickets**, right-click a story or an epic — here **ST-2 Sign in** (`ST-1.2`).
 2. Choose **Create Environment**.
 
 ![The ticket context menu with Create Environment](/img/screens/env-ticket-menu.png)
@@ -92,7 +97,7 @@ BFAST allocates one free port per variable, creates the branch `story/ST-1.2` an
 out as a worktree. **Nothing starts yet**: the new row in **Environments** says `Stopped` and
 shows its main port.
 
-![A new environment, stopped, on port 20000](/img/screens/env-stopped.png)
+![A new environment, ST-1.2 Sign in, stopped, on port 20004](/img/screens/env-stopped.png)
 
 You can also click **+** in the Environments title bar and pick the ticket from a list. The
 list offers every story and epic without an environment, plus **Master** (see
@@ -109,7 +114,7 @@ BFAST runs `docker compose up` in the worktree with the allocated ports. When th
 - one row per **port** — the variable, its number, and `main` on the main port;
 - one row per **container** — its service name and Docker's status.
 
-![A running environment expanded: WEB_PORT 20000 main, API_PORT 20001, api and web containers](/img/screens/env-running.png)
+![A running environment expanded: WEB_PORT 20004 main, DB_PORT 20005, and the api, postgres and web containers](/img/screens/env-running.png)
 
 If something fails, the row says `error` and the message offers **Show Log**, which opens the
 **BFAST Environments** output channel with every git and Docker command and its output.
@@ -118,7 +123,7 @@ If something fails, the row says `error` and the message offers **Show Log**, wh
 
 Click the main port row. The page opens in VS Code's **Simple Browser**, next to your code:
 
-![The shop's home page on localhost:20000 in the Simple Browser](/img/screens/env-simple-browser.png)
+![Quick Quiz's home page on localhost:20004 in the Simple Browser](/img/screens/env-simple-browser.png)
 
 Right-click a port row to choose the route by name:
 
@@ -133,7 +138,7 @@ Right-click a port row to choose the route by name:
 Click a container row (or right-click → **Open Container Log**). The log opens in an editor
 tab and keeps following:
 
-![The web container's log in an editor tab, header showing RUNNING and Following](/img/screens/env-container-log.png)
+![The api container's log in an editor tab, header showing RUNNING and Following](/img/screens/env-container-log.png)
 
 Exited containers are listed too, which is how you find the service that broke an `error`
 environment. A container that exited with code 0 is a one-shot job that finished (an install, a
@@ -252,7 +257,7 @@ To create it:
    **BFAST: Create Master Environment**, or use the button the empty section shows.
 2. Click **▷ Start Environment** on the **Master** row.
 
-![The Master environment running on ports 20002 and 20003, listed first, above ST-1.2](/img/screens/env-master.png)
+![The Master environment running on ports 20001 and 20003, listed first, above ST-1.2](/img/screens/env-master.png)
 
 - It builds from your live working copy, uncommitted changes and gitignored files included.
 - The row shows the branch currently checked out (`main` above).
