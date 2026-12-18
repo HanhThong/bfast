@@ -254,6 +254,7 @@ seen coming back up.
 | Capabilities | `tools` only — no resources, no prompts, no sampling |
 | Sessions | `initialize` mints an `Mcp-Session-Id`; every later request must carry it |
 | Responses | `application/json`. BFAST never opens an SSE stream: nothing it serves is a server-initiated message, so a stream would only be a connection to keep alive |
+| Framing | Every answer with a body, errors included, and the empty `202` are `Transfer-Encoding: chunked`, never `Content-Length`. Norton's and Avast's web protection rewrites a `Content-Length` answer on an MCP-looking request into a chunked header over an unchunked body, which no client can parse; a chunked answer passes through intact |
 | `DELETE /mcp` | Ends the session |
 | `GET /mcp` | `405` — there is no stream to listen to |
 

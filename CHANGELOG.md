@@ -6,6 +6,15 @@ All notable changes to BFAST are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1]
+
+### Fixed
+
+- MCP server: clients such as Claude Code could not connect on Windows machines running Norton
+  or Avast, and failed with `InvalidHTTPResponse`. The antivirus rewrites answers from local MCP
+  servers and breaks those sent with a `Content-Length`; BFAST now sends every answer chunked,
+  which it leaves alone.
+
 ## [0.2.0]
 
 ### Added

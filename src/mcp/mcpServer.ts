@@ -300,7 +300,8 @@ export class McpServer {
 
 		if (answers.length === 0) {
 			// Notifications and responses only: the transport's "accepted, nothing
-			// to say" answer.
+			// to say" answer. `writeHead` before `end` is what makes Node frame the
+			// empty body as chunked rather than `Content-Length: 0` — see `sendJson`.
 			response.writeHead(202).end();
 			return;
 		}
@@ -361,13 +362,20 @@ function readBody(request: http.IncomingMessage): Promise<string> {
 	});
 }
 
+/**
+ * Every JSON answer, errors included, sent chunked and never with a length.
+ *
+ * Norton's and Avast's web protection inspects loopback HTTP that looks like
+ * MCP — a path ending in `/mcp`, or an `MCP-Protocol-Version` header — and
+ * rewrites a `Content-Length` answer into `Transfer-Encoding: chunked` without
+ * chunking the body, which no client can parse. An answer that is already
+ * chunked passes through untouched. Node chunks by itself when `writeHead` has
+ * sent the headers without a length, so adding one back breaks those machines;
+ * `mcpServer.test.ts` reads the bytes to keep that from happening quietly.
+ */
 function sendJson(response: http.ServerResponse, status: number, body: unknown): void {
-	const text = JSON.stringify(body);
-	response.writeHead(status, {
-		'Content-Type': 'application/json',
-		'Content-Length': Buffer.byteLength(text)
-	});
-	response.end(text);
+	response.writeHead(status, { 'Content-Type': 'application/json' });
+	response.end(JSON.stringify(body));
 }
 
 function header(request: http.IncomingMessage, name: string): string | undefined {

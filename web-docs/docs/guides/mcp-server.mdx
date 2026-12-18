@@ -327,6 +327,7 @@ when you click **Refresh Tickets**.
 | A settings tool answers *… Nothing was written.* | A value failed the same checks the Settings form runs (a folder outside the workspace, a bad service id, an out-of-range number…). Fix the value the message names and send it again. |
 | `set_test_case_service` answers *No service “…”* | The service is not declared in the tests settings. Add it with `set_test_service` first. |
 | The client cannot connect at all | Check the VS Code window is open and **Status** says *Running*. The client may not support the Streamable HTTP transport. |
+| On Windows with Norton or Avast, a client fails with `InvalidHTTPResponse` or *Invalid character in chunk size* | The antivirus rewrites answers from local MCP servers and breaks them. BFAST 0.2.0 and earlier are affected: update BFAST. If you cannot update yet, add `127.0.0.1` to the exceptions of the antivirus's web protection (**Safe Web** in Norton). |
 | A browser-based client gets `403` | Requests with a non-local `Origin` are refused. Use a non-browser client. |
 
 ## In an environment's window

@@ -1,5 +1,6 @@
 import * as assert from 'assert';
 import * as http from 'http';
+import * as net from 'net';
 import { MCP_PROTOCOL_VERSION } from '../mcp/mcpProtocol';
 import { McpServer } from '../mcp/mcpServer';
 import { MCP_ENDPOINT_PATH, type McpSettings } from '../settings/mcpSettings';
@@ -55,6 +56,37 @@ function request(
 			call.write(payload);
 		}
 		call.end();
+	});
+}
+
+/**
+ * One request over a bare socket, answered with the bytes as they were sent.
+ * `http.request` decodes the framing away, and the framing is what is asked about.
+ */
+function rawRequest(
+	port: number,
+	options: { method?: string; path?: string; body?: string; session?: string } = {}
+): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const body = options.body ?? '';
+		const chunks: Buffer[] = [];
+		const socket = net.connect(port, '127.0.0.1', () => {
+			socket.write(
+				[
+					`${options.method ?? 'POST'} ${options.path ?? MCP_ENDPOINT_PATH} HTTP/1.1`,
+					'Host: 127.0.0.1',
+					'Connection: close',
+					'Content-Type: application/json',
+					`Content-Length: ${Buffer.byteLength(body)}`,
+					...(options.session === undefined ? [] : [`Mcp-Session-Id: ${options.session}`]),
+					'',
+					body
+				].join('\r\n')
+			);
+		});
+		socket.on('data', (chunk: Buffer) => chunks.push(chunk));
+		socket.on('error', reject);
+		socket.on('close', () => resolve(Buffer.concat(chunks).toString('utf8')));
 	});
 }
 
@@ -193,6 +225,33 @@ suite('MCP server', () => {
 		});
 		assert.strictEqual(reply.status, 202);
 		assert.strictEqual(reply.body, '');
+	});
+
+	test('every answer is chunked on the wire, so antivirus web protection cannot break it', async () => {
+		const port = await start({ enabled: true });
+		const session = await initialize(port);
+		const call = (method: string, id?: number) =>
+			JSON.stringify({ jsonrpc: '2.0', method, ...(id === undefined ? {} : { id }) });
+
+		const answers: [status: number, options: Parameters<typeof rawRequest>[1]][] = [
+			[200, { body: call('initialize', 1) }],
+			[202, { body: call('notifications/initialized'), session }],
+			[200, { body: call('tools/list', 2), session }],
+			[400, { body: 'not json', session }],
+			[404, { body: call('tools/list', 3) }],
+			[404, { method: 'GET', path: '/.well-known/oauth-protected-resource/mcp' }],
+			[405, { method: 'GET' }]
+		];
+		for (const [status, options] of answers) {
+			const raw = await rawRequest(port, options);
+			const split = raw.indexOf('\r\n\r\n');
+			const head = raw.slice(0, split);
+			const body = raw.slice(split + 4);
+			assert.ok(head.startsWith(`HTTP/1.1 ${status} `), head);
+			assert.match(head, /^transfer-encoding: chunked$/im, head);
+			assert.doesNotMatch(head, /^content-length:/im, head);
+			assert.match(body, status === 202 ? /^0\r\n\r\n$/ : /^[0-9a-f]+\r\n\{[^]*\r\n0\r\n\r\n$/i);
+		}
 	});
 
 	test('tools/list offers exactly the switched-on functions', async () => {

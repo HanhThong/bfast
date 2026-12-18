@@ -1719,6 +1719,10 @@ skill — and is the single address for "what actually gets sent".
     `sonarProjectProperties.ts` are hand-rolled readers: the host has exactly one dependency (the
     optional Agent SDK) and `vsix` packages with `--no-dependencies`, so an MCP SDK would not reach
     a user's machine even if it were added.
+  - **Every answer is chunked, never `Content-Length`** (`sendJson`, and the `202`'s
+    `writeHead().end()`): Norton's and Avast's web protection rewrites a `Content-Length` answer on
+    an MCP-looking request into a chunked header over an unchunked body, and leaves a chunked one
+    alone. A test reads the raw bytes.
   - **Split three ways, the house way.** [mcpTools.ts](src/mcp/mcpTools.ts) is the table and the pure
     dispatch, [mcpProtocol.ts](src/mcp/mcpProtocol.ts) the JSON-RPC and the four MCP methods, both
     Node-free — so the settings webview bundles the first for its function list and
