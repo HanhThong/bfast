@@ -81,7 +81,7 @@ suite('Test report builder', () => {
 		// The flat list is the tree's leaves in the same order — the runner's scope.
 		assert.deepStrictEqual(report.testCases.map((testCase) => testCase.id), leaves(report.tree));
 		assert.deepStrictEqual(report.testCases.map((testCase) => testCase.id), ['TC-1.1.1.1', 'TC-1.1.1']);
-		assert.strictEqual(report.acsWithoutTestCase, 1);
+		assert.deepStrictEqual(report.ancestors, []);
 
 		const story = report.tree[0];
 		assert.strictEqual(story.type, 'story');
@@ -118,7 +118,11 @@ suite('Test report builder', () => {
 		assert.strictEqual(testCase.ticket.type, 'testcase');
 		assert.deepStrictEqual(testCase.tree, []);
 		assert.deepStrictEqual(testCase.testCases.map((item) => item.id), ['TC-1.1.1.1']);
-		assert.strictEqual(testCase.acsWithoutTestCase, 0);
+		// Nearest first, by nesting: what the board draws above it.
+		assert.deepStrictEqual(
+			testCase.ancestors.map(({ id, type }) => [id, type]),
+			[['AC-1.1.1', 'ac'], ['ST-1.1', 'story'], ['EP-1', 'epic']]
+		);
 	});
 
 	test('the latest run rides on the flat list, with the count of every run', async () => {

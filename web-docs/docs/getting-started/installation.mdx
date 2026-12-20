@@ -15,7 +15,7 @@ BFAST itself needs only VS Code. Each optional feature needs the tool it drives.
 | Implement | The [Claude Code VS Code extension](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code), **or** the `claude` CLI on your terminal's `PATH` |
 | Environments | `git` and `docker` with Compose **v2** (the `docker compose` plugin, not the old `docker-compose` binary) |
 | Code Quality | `docker` with Compose v2 for a SonarQube deployed by BFAST. An external SonarQube needs neither. |
-| Run Tests | Whatever your own test command needs |
+| Run Tests | Whatever your own test command needs. `docker` with Compose v2 when a service's e2e tests need compose services |
 
 :::note[Linux and SonarQube]
 SonarQube's Elasticsearch needs the kernel setting `vm.max_map_count` raised. BFAST checks
@@ -57,7 +57,7 @@ Marketplace, or to install a specific version.
 Or from a terminal:
 
 ```bash
-code --install-extension bfast-0.2.1.vsix
+code --install-extension bfast-0.3.0.vsix
 ```
 
 ## Check that it works

@@ -2,6 +2,8 @@
 // webview (the webview imports these with `import type`, so nothing from this
 // file ends up in the webview bundle at runtime).
 
+import type { CoverageTotals } from '../shared/coverage';
+import type { SuiteTestCounts } from '../shared/suiteTests';
 import type { LinkRelation } from './ticketLinks';
 
 export type TicketType = 'epic' | 'story' | 'ac' | 'testcase';
@@ -135,4 +137,8 @@ export interface TestRunRecord {
 	outputTruncated?: boolean;
 	/** What the run could not do: files skipped, older matches ignored, a source that vanished. */
 	warnings?: string[];
+	/** What the run covered, when it wrote an lcov file — its own totals, from `coverage.lcov`. */
+	coverage?: CoverageTotals;
+	/** How its tests did, when the suite wrote a JUnit report — the list itself is `tests.json`. */
+	tests?: SuiteTestCounts;
 }

@@ -14,6 +14,7 @@ import {
 	ScanCancelledError,
 	ScanError,
 	type ScanAvailability,
+	type ScanCoverageSource,
 	type ScanCredentials,
 	type ScanEndpoint,
 	type ScanOperation,
@@ -63,6 +64,8 @@ export interface FakeScanOptions {
 	 * is omitted entirely — the tool has no properties file to read.
 	 */
 	identity?: (directory: string) => ScanProjectIdentity | undefined;
+	/** What `coverageSource` answers. Absent means the method is omitted: a tool that shows none. */
+	coverageSource?: ScanCoverageSource;
 }
 
 export type FakeScanOperationKind =
@@ -92,6 +95,8 @@ export class FakeScanProvider implements ScanProvider {
 	readonly server?: ScanServerLifecycle;
 	readonly readProjectIdentity?: (directory: string) => Promise<ScanProjectIdentity | undefined>;
 
+	readonly coverageSource?: (directory: string, property: string) => Promise<ScanCoverageSource>;
+
 	private scanCalls = 0;
 	/** Whether `start` has run more recently than `stop` or `destroy`. */
 	private started = false;
@@ -100,6 +105,10 @@ export class FakeScanProvider implements ScanProvider {
 		if (options.identity) {
 			const identity = options.identity;
 			this.readProjectIdentity = (directory) => Promise.resolve(identity(directory));
+		}
+		if (options.coverageSource) {
+			const source = options.coverageSource;
+			this.coverageSource = () => Promise.resolve(source);
 		}
 		if (!options.scannerOnly) {
 			this.server = {

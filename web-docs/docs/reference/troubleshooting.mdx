@@ -165,6 +165,51 @@ the workspace runs — on the remote machine, in a remote window.
 Put the id in the test's name and add a delimiter after `{{id}}` in the command, such as a
 trailing space, so `TC-1.1` does not match `TC-1.10`.
 
+### "There is no Master environment"
+
+The service's e2e tests need compose services, which run in the Master environment. Click
+**Create Master Environment** in the message, or in the **Environments** section, then run again.
+
+### A service's suite is recorded as a timeout
+
+The command went quiet for the **Idle timeout**. The usual cause is a command that keeps watching
+for changes: use the one-shot form, such as `vitest run` or `jest` without `--watch`. If the suite
+is only slow and silent, raise the timeout.
+
+### SonarQube shows a tested file as not covered
+
+Only **Scan Workspace** sends coverage, and it leaves out every file that changed since its tests
+ran. The scan tab says how many. Run the suites again, then scan. A scan of a ticket's environment
+never carries coverage.
+
+### A test case says "evidence could not be recorded"
+
+The test ran, and its result is the one shown: the status of the test case moved with it. BFAST could not
+write the run's folder, and the message says why: a full disk, no permission, or a **Results folder** that
+is a symbolic link. What the tab shows below the message is an earlier run. Fix the cause and run the test
+case again.
+
+### A suite does not list its tests
+
+BFAST lists them from a JUnit XML report. Set **Test report** on the suite in the settings (**Tests** tab)
+and have the command [write one](../guides/run-tests.mdx#list-every-test), then run it again: earlier runs
+stay without a list. With the field set and still no list, the run carries a warning that says why:
+
+- *the run wrote no test-results/unit.xml* — check the path, which is relative to the service's folder.
+- *was not written by this run* — the file is left over from an earlier one.
+- *is not a JUnit report* — the tool wrote another format there.
+
+### A suite shows no coverage
+
+Its result carries a warning saying why:
+
+- *the run wrote no coverage/lcov.info* — the tool writes another format, or another folder. Add
+  its lcov reporter and check the **Coverage** path, which is relative to the service's folder.
+- *was not written by this run* — the file is left over from an earlier run.
+- *files left out — not a file of this workspace* — the report names paths BFAST cannot find. Tests
+  that run inside a container report the container's paths; run them on the host, or have the tool
+  write paths relative to the service's folder.
+
 ### No video or trace appears
 
 Check that `tests.evidence` matches the files your tool writes, relative to `tests.cwd`, and

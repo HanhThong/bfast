@@ -11,43 +11,42 @@
 // `testReport.ts`, which is bundled into the webview and must not import this
 // file back.
 
-import * as fs from 'fs/promises';
 import * as path from 'path';
-import {
-	ProcessError,
-	runProcess,
-	type ProcessRunner,
-	type RunningProcess
-} from '../platform/runProcess';
+import { runProcess, type ProcessRunner } from '../platform/runProcess';
 import { TrackerNotConfiguredError, type WritableTicketStore } from '../data/ticketStore';
 import { buildTree, collectTestCases, findNode } from '../data/ticketTree';
 import type { TestRunRecord, TicketStatus, TicketSummary } from '../data/types';
 import { sharedLimiter, type SharedLimiter } from '../platform/semaphore';
-import { shellCommand } from '../platform/shellCommand';
 import {
 	substituteCommand,
 	testsCommand,
 	testsConcurrency,
+	testsCoverage,
 	testsCwd,
 	testsEvidence,
 	testsIdleTimeoutMs,
 	type TestsSettings
 } from '../settings/testsSettings';
 import { findService, serviceLabel, type TestService } from '../settings/testServices';
+import { runCommandLine, type CommandRun } from './commandRun';
+import { coverageOverlapWarning, takeCoverage } from './coverageFile';
 import { findEvidence as findEvidenceOnDisk, type EvidenceFinder } from './evidenceGlob';
-import { OutputTail, stripAnsi } from './outputTail';
+import type { OutputTail } from './outputTail';
+import { isDirectory, readyService, type ServiceStackRun } from './serviceStack';
 import type { TestResultsStore } from './testResultsStore';
+import { stampFile, type FileStamp } from './writtenFile';
 import type { NewTestRun } from './testRunFile';
 import {
 	EVIDENCE_MTIME_TOLERANCE_MS,
 	formatBytes,
+	inScope,
 	MAX_EVIDENCE_FILE_BYTES,
 	MAX_EVIDENCE_FILES,
-	MAX_RUN_LOG_CHARS,
 	testRunComment,
 	type TestCaseResult,
 	type TestRunProgress,
-	type TestRunSummary
+	type TestRunSummary,
+	type TestScope
 } from './testReport';
 import { errorMessage } from '../platform/errors';
 
@@ -99,16 +98,19 @@ export interface TestRunDeps {
 	composeUp?: (services: readonly string[], run: ServiceStackRun) => Promise<void>;
 }
 
-/** What a compose bring-up is handed: where its output goes, and how a Stop reaches it. */
-export interface ServiceStackRun {
-	onOutput: (text: string) => void;
-	onCancel: (cancel: () => void) => void;
-}
-
 /** How one test case runs: which line, where — or why it cannot. */
 type TestCaseRoute =
 	| { template: string; cwd: string; service?: TestService }
 	| { error: string };
+
+/** The lcov file a test case's run may write, and what it was before the run. */
+interface CoverageFile {
+	cwd: string;
+	file: string;
+	/** It is its service's, which the settings describe as the suite's. */
+	suites: boolean;
+	before: FileStamp;
+}
 
 /** The `ai/generateChildren.RunHooks` shape: no `CancellationToken` in here. */
 export interface TestRunHooks {
@@ -116,14 +118,8 @@ export interface TestRunHooks {
 }
 
 /**
- * Output retained per channel by the process runner for its own error
- * summary. The run's `output.log` is the runner's own interleaved tail
- * (`OutputTail`) — a `timeout` or a cancel carries no result object to read.
- */
-const MAX_RETAINED_OUTPUT = 10_000;
-
-/**
- * Runs the configured command once per test case in `ticketId`'s subtree,
+ * Runs the configured command once per test case in `ticketId`'s subtree — or
+ * once per test case of one `scope` in it —
  * files each run's evidence and records each outcome on its ticket — the
  * contract docs/tests/README.md pins.
  *
@@ -133,7 +129,8 @@ const MAX_RETAINED_OUTPUT = 10_000;
 export async function runTests(
 	deps: TestRunDeps,
 	ticketId: string,
-	hooks?: TestRunHooks
+	hooks?: TestRunHooks,
+	scope?: TestScope
 ): Promise<TestRunSummary> {
 	// Snapshotted once: a batch runs to the settings it started with.
 	const settings = deps.settings();
@@ -144,13 +141,16 @@ export async function runTests(
 
 	let cancelled = false;
 	let abortedWith: TestRunSummary['abortedWith'];
-	const live = new Set<RunningProcess>();
+	const live = new Set<CommandRun>();
 	/** A compose bring-up in flight, before any test case runs — Stop reaches it too. */
 	let stackCancel: (() => void) | undefined;
 	// Handed out before anything spawns: the × can land first, and cancelling an
 	// empty set is safe — the flag is what the queued runs read.
+	/** Takes this batch's waiters out of the limiter's queue — see `sharedLimiter`. */
+	const queued = new AbortController();
 	const stop = (): void => {
 		cancelled = true;
+		queued.abort();
 		stackCancel?.();
 		for (const run of live) {
 			run.cancel('The test run was cancelled.');
@@ -199,7 +199,7 @@ export async function runTests(
 		return summary([]);
 	}
 
-	const testCases = collectTestCases(node);
+	const testCases = collectTestCases(node).filter((ticket) => inScope(ticket, scope));
 	// Every lane up front, so a surface can paint them as waiting: with a
 	// concurrency of one and eight test cases, seven have not started, and a row
 	// that simply is not there yet reads as one that was dropped.
@@ -218,6 +218,22 @@ export async function runTests(
 				`⚠ tests.evidence is set and tests.concurrency is ${concurrency}: a test tool that ` +
 				'clears its output folder when a run starts will lose evidence when two runs overlap.\n'
 		});
+	}
+
+	/**
+	 * The lcov file a test case's run may have written: the project command's, or
+	 * its service's e2e one — which the settings describe as the *suite's*, so one
+	 * test case writing none is nothing to warn about.
+	 */
+	const coverageFor = (ticket: TicketSummary): Omit<CoverageFile, 'before'> | undefined => {
+		const service = findService(settings, ticket.service);
+		const file = ticket.service === undefined ? testsCoverage(settings) : service?.e2e?.coverage;
+		return file === undefined
+			? undefined
+			: { cwd: service ? path.join(root, service.folder) : cwd, file, suites: service !== undefined };
+	};
+	if (concurrency > 1 && testCases.some((ticket) => coverageFor(ticket) !== undefined)) {
+		deps.onProgress?.({ kind: 'output', text: coverageOverlapWarning(concurrency) });
 	}
 
 	/**
@@ -260,42 +276,20 @@ export async function runTests(
 		if (cancelled) {
 			break;
 		}
-		if (!(await isDirectory(route.cwd))) {
-			serviceFailure.set(
-				service.id,
-				`The folder \`${service.folder}\` of service “${serviceLabel(service)}” does not exist in this workspace.`
-			);
-			continue;
-		}
-		const compose = service.e2e?.compose ?? [];
-		if (compose.length === 0) {
-			continue;
-		}
-		if (deps.composeUp === undefined) {
-			serviceFailure.set(
-				service.id,
-				`Service “${serviceLabel(service)}” needs compose services up, and BFAST cannot start them here.`
-			);
-			continue;
-		}
-		deps.onProgress?.({
-			kind: 'output',
-			text: `— Bringing up ${compose.join(', ')} for ${serviceLabel(service)} in the Master environment\n`
-		});
-		try {
-			await deps.composeUp(compose, {
-				onOutput: (text) => deps.onProgress?.({ kind: 'output', text: stripAnsi(text) }),
-				onCancel: (cancel) => {
-					stackCancel = cancel;
+		const failure = await readyService(service, route.cwd, {
+			composeUp: deps.composeUp,
+			onOutput: (text) => deps.onProgress?.({ kind: 'output', text }),
+			onCancel: (cancel) => {
+				stackCancel = cancel;
+				// The press can land between the check above and here.
+				if (cancelled) {
+					cancel();
 				}
-			});
-		} catch (error) {
-			serviceFailure.set(
-				service.id,
-				`The compose services of “${serviceLabel(service)}” did not come up: ${errorMessage(error)}`
-			);
-		} finally {
-			stackCancel = undefined;
+			}
+		});
+		stackCancel = undefined;
+		if (failure !== undefined) {
+			serviceFailure.set(service.id, failure);
 		}
 	}
 
@@ -377,10 +371,21 @@ export async function runTests(
 		line: string,
 		exitCode: number | null | undefined,
 		startedAt: string,
-		tail: OutputTail
+		tail: OutputTail,
+		written: CoverageFile | undefined
 	): Promise<TestCaseResult> => {
 		const finishedAt = new Date().toISOString();
 		const evidence = await collectEvidence(ticket, startedAt);
+		const { coverage, warnings: coverageWarnings } = written
+			? await takeCoverage({
+					workspaceRoot: root,
+					cwd: written.cwd,
+					file: written.file,
+					before: written.before,
+					optional: written.suites || outcome !== 'passed'
+				})
+			: { coverage: undefined, warnings: [] };
+		const warnings = [...evidence.warnings, ...coverageWarnings];
 
 		let run: TestRunRecord | undefined;
 		let recordError: string | undefined;
@@ -395,7 +400,8 @@ export async function runTests(
 				...(tail.truncated ? { outputTruncated: true } : {}),
 				...(evidence.pattern !== undefined ? { evidencePattern: evidence.pattern } : {}),
 				files: evidence.files,
-				...(evidence.warnings.length > 0 ? { warnings: evidence.warnings } : {})
+				...(warnings.length > 0 ? { warnings } : {}),
+				...(coverage ? { coverage } : {})
 			};
 			run = await deps.results.addRun(ticket.id, request);
 		} catch (error) {
@@ -433,12 +439,13 @@ export async function runTests(
 			};
 		}
 
-		const warnings = run?.warnings ?? [];
+		const missed = (run?.warnings ?? []).filter((warning) => !coverageWarnings.includes(warning));
 		const message = recordError
 			? `evidence could not be recorded: ${recordError}`
-			: warnings.length > 0
-				? `evidence: ${warnings.join(' ')}`
-				: undefined;
+			: [
+					...(missed.length > 0 ? [`evidence: ${missed.join(' ')}`] : []),
+					...coverageWarnings
+				].join(' ');
 		return {
 			ticket,
 			outcome,
@@ -485,62 +492,42 @@ export async function runTests(
 				};
 			}
 			vars.folder = folder.fsPath;
-			// The × can land during that await, when this run is not yet in `live`
-			// for the cancel loop to reach — so the flag is read again before the
-			// spawn, or a cancelled batch would still start (and record) this one.
-			if (cancelled || abortedWith) {
-				return { ticket, outcome: 'skipped' };
-			}
+		}
+
+		const coverage = coverageFor(ticket);
+		const written = coverage && { ...coverage, before: await stampFile(coverage.cwd, coverage.file) };
+		// The × can land during an await above, when this run is not yet in `live`
+		// for the cancel loop to reach — so the flag is read again before the
+		// spawn, or a cancelled batch would still start (and record) this one.
+		if (cancelled || abortedWith) {
+			return { ticket, outcome: 'skipped' };
 		}
 
 		const line = substituteCommand(route.template, vars);
 		const startedAt = new Date().toISOString();
 		deps.onProgress?.({ kind: 'started', ticket, line, startedAt });
 
-		// The run's own interleaved tail, colour stripped at capture: a timeout or
-		// a cancel carries no result object to read, and the channels are kept
-		// apart in the one that does.
-		const tail = new OutputTail(MAX_RUN_LOG_CHARS);
-		const shell = shellCommand(line, process.platform);
-		const run = runner({
-			executable: shell.executable,
-			args: shell.args,
-			...(shell.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+		const run = runCommandLine(runner, {
+			line,
 			cwd: route.cwd,
-			...(stackEnv ? { env: { ...process.env, ...stackEnv } } : {}),
+			...(stackEnv ? { stackEnv } : {}),
 			idleTimeoutMs,
-			maxBufferedOutput: MAX_RETAINED_OUTPUT,
-			// The shell starts a test runner that starts browsers; a signal to the
-			// shell alone leaves those recording on.
-			killTree: true,
-			onOutput: (text) => {
-				const clean = stripAnsi(text);
-				tail.append(clean);
-				deps.onProgress?.({ kind: 'output', testCase: ticket.id, text: clean });
-			}
+			onOutput: (text) => deps.onProgress?.({ kind: 'output', testCase: ticket.id, text })
 		});
 		live.add(run);
 		try {
-			const result = await run.completed;
-			return await record(ticket, 'passed', line, result.code, startedAt, tail);
-		} catch (error) {
-			if (!(error instanceof ProcessError)) {
-				throw error;
-			}
-			switch (error.code) {
+			const ended = await run.completed;
+			switch (ended.kind) {
+				case 'passed':
+				case 'failed':
+					return await record(ticket, ended.kind, line, ended.exitCode, startedAt, run.tail, written);
+				case 'timeout':
+					return await record(ticket, 'timeout', line, undefined, startedAt, run.tail, written);
 				case 'cancelled':
 					return { ticket, outcome: 'cancelled', startedAt };
-				case 'timeout':
-					return record(ticket, 'timeout', line, undefined, startedAt, tail);
-				case 'failed':
-					if (error.result) {
-						return record(ticket, 'failed', line, error.result.code, startedAt, tail);
-					}
-				// falls through: a `failed` with no result means the shell itself
-				// would not start — a broken system, not a broken test.
-				case 'not-installed':
-					abortedWith ??= { code: 'spawn-failed', message: error.message };
-					return { ticket, outcome: 'error', startedAt, message: error.message };
+				case 'not-started':
+					abortedWith ??= { code: 'spawn-failed', message: ended.message };
+					return { ticket, outcome: 'error', startedAt, message: ended.message };
 			}
 		} finally {
 			live.delete(run);
@@ -569,10 +556,12 @@ export async function runTests(
 	// batch's `done` has to be its last event.
 	const settled = await Promise.allSettled(
 		testCases.map(async (ticket, index) => {
-			const release = await slots.acquire(group);
+			// Stopped while it waited: there is no slot to give back, and waiting for
+			// one would hold the batch open until another run ended.
+			const release = await slots.acquire(group, queued.signal);
 			let result: TestCaseResult;
 			try {
-				result = await runOne(ticket);
+				result = release ? await runOne(ticket) : { ticket, outcome: 'skipped' };
 			} catch (error) {
 				// A programming error in one run ends the batch: the queue is skipped
 				// and the live ones killed *before* the slot frees, or the next in line
@@ -580,7 +569,7 @@ export async function runTests(
 				stop();
 				throw error;
 			} finally {
-				release();
+				release?.();
 			}
 			results[index] = result;
 			done += 1;
@@ -595,12 +584,4 @@ export async function runTests(
 	}
 
 	return summary(results.filter((result) => result !== undefined));
-}
-
-async function isDirectory(target: string): Promise<boolean> {
-	try {
-		return (await fs.stat(target)).isDirectory();
-	} catch {
-		return false;
-	}
 }

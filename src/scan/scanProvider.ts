@@ -295,7 +295,28 @@ export interface ScanRequest {
 	credentials: ScanCredentials;
 	/** Silence budget for each step; never a ceiling on the work. */
 	idleTimeoutMs: number;
+	/**
+	 * What the project's tests cover, for the analysis to show. Only ever a scan
+	 * of the workspace, and only when `coverageSource` said the report is BFAST's
+	 * to give. The provider hands it to the scanner however its tool takes one.
+	 */
+	coverage?: ScanCoverage;
 }
+
+/** A coverage report made for one analysed folder. */
+export interface ScanCoverage {
+	/** lcov, with paths relative to the analysed folder. */
+	lcov: string;
+	/** The analysis property the report goes under. */
+	property: string;
+}
+
+/**
+ * Where an analysis takes its coverage from: BFAST's report, or something the
+ * project names itself — in the tool's own file, in `scan.properties`, or on a
+ * command line BFAST adds nothing to.
+ */
+export type ScanCoverageSource = 'bfast' | 'project-file' | 'settings' | 'command';
 
 /**
  * A scan tool.
@@ -324,6 +345,14 @@ export interface ScanProvider {
 	 * file's name and grammar are the tool's, and the runner must not learn them.
 	 */
 	readProjectIdentity?(directory: string): Promise<ScanProjectIdentity | undefined>;
+
+	/**
+	 * Whether a scan of `directory` would take coverage from BFAST, under
+	 * `property`. Optional: a tool that shows no coverage omits it and is never
+	 * handed any. A provider method for `readProjectIdentity`'s reason — where a
+	 * project names its own reports is the tool's to know.
+	 */
+	coverageSource?(directory: string, property: string): Promise<ScanCoverageSource>;
 
 	/**
 	 * The server half, when the tool has one. Absent means scanner-only — the

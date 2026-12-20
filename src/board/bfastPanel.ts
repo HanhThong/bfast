@@ -10,6 +10,7 @@ import { AttachmentController } from './attachmentController';
 import type { BoardHost } from './boardHost';
 import type { BoardServices } from './boardServices';
 import { DesignController } from './designController';
+import { ServicesController } from './servicesController';
 import { TestsController } from './testsController';
 import { renderWebviewHtml } from '../host/webviewHtml';
 
@@ -42,6 +43,8 @@ export class BfastPanel {
 	public static readonly viewType = 'bfast.board';
 
 	private static readonly panels = new Set<BfastPanel>();
+	/** The tab each ticket's board was asked to land on, until it has. */
+	private static readonly landings = new Map<string, 'tests'>();
 
 	private readonly disposables: vscode.Disposable[] = [];
 
@@ -53,6 +56,9 @@ export class BfastPanel {
 
 	private readonly attachments: AttachmentController;
 	private readonly tests: TestsController;
+	private readonly suites: ServicesController;
+	/** The webview has said it is up, so a message reaches it. */
+	private ready = false;
 	private readonly design: DesignController;
 	private readonly ai: AiController;
 
@@ -104,10 +110,27 @@ export class BfastPanel {
 	 * clicked and a preview tab would be taken away by the next click. A click
 	 * reaches `vscode.open` from the tree item itself, with its own options.
 	 */
-	public static async open(services: BoardServices, id: string): Promise<void> {
+	public static async open(services: BoardServices, id: string, tab?: 'tests'): Promise<void> {
+		if (tab) {
+			BfastPanel.landings.set(id, tab);
+		}
 		await vscode.commands.executeCommand('vscode.open', ticketUri(id), { preview: false });
 		// A tab that was already open and active fires no view-state event.
 		services.onDidShowTicket?.(id);
+		for (const panel of BfastPanel.panels) {
+			if (panel.currentTicketId === id) {
+				panel.land();
+			}
+		}
+	}
+
+	/** Moves this board to the tab it was opened for; a new one waits for its webview. */
+	private land(): void {
+		const tab = BfastPanel.landings.get(this.currentTicketId ?? '');
+		if (tab && this.ready) {
+			BfastPanel.landings.delete(this.currentTicketId ?? '');
+			this.post({ type: 'showTab', tab });
+		}
 	}
 
 	/**
@@ -193,6 +216,7 @@ export class BfastPanel {
 		};
 		this.attachments = new AttachmentController(host);
 		this.tests = new TestsController(host, services.tests);
+		this.suites = new ServicesController(host, services.tests);
 		this.ai = new AiController(host, services.ai, services.designs);
 		this.design = new DesignController(
 			host,
@@ -200,7 +224,7 @@ export class BfastPanel {
 			(ticketId, designId) => this.ai.postAiSession(ticketId, designId),
 			(ticketId, designId) => this.ai.promotePageSession(ticketId, designId)
 		);
-		this.disposables.push(this.tests);
+		this.disposables.push(this.tests, this.suites);
 
 		BfastPanel.panels.add(this);
 	}
@@ -238,6 +262,7 @@ export class BfastPanel {
 		this.ai.onTicketShown(id);
 		if (this.currentTicketId !== id) {
 			this.tests.onTicketChanged();
+			this.suites.onTicketChanged();
 		}
 		this.currentTicketId = id;
 		const ticket = await this.services.store.getDetail(id);
@@ -290,6 +315,8 @@ export class BfastPanel {
 				if (this.currentTicketId) {
 					await this.showTicket(this.currentTicketId);
 				}
+				this.ready = true;
+				this.land();
 				break;
 			}
 
@@ -325,7 +352,7 @@ export class BfastPanel {
 			}
 
 			case 'openTicket':
-				await vscode.commands.executeCommand('bfast.openTicket', message.id);
+				await vscode.commands.executeCommand('bfast.openTicket', message.id, message.tab);
 				break;
 
 			case 'linkTicket':
@@ -369,6 +396,21 @@ export class BfastPanel {
 				break;
 
 			case 'testsReport':
+				await this.tests.handle(message);
+				// The Services section is read at the same moments as the tab around it.
+				await this.suites.postReport(message.id);
+				break;
+
+			case 'servicesRun':
+			case 'servicesCancel':
+			case 'servicesRuns':
+			case 'servicesOutput':
+			case 'servicesTests':
+			case 'servicesOpenRun':
+			case 'servicesSource':
+				await this.suites.handle(message);
+				break;
+
 			case 'testsRuns':
 			case 'testsOutput':
 			case 'testsRun':

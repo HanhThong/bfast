@@ -19,7 +19,9 @@ import { substituteCommand, testsCwd, testsEvidenceCommand, type TestsSettings }
 import { isSafeEvidenceSegment } from '../shared/evidencePath';
 import { videoMime } from '../shared/mediaError';
 import { quoteShellArgument, shellCommand } from '../platform/shellCommand';
-import { testCaseResultsFolder } from './testResultsPaths';
+import type { SuiteKind } from '../settings/testServices';
+import { serviceResultsSegments, testCaseResultsFolder } from './testResultsPaths';
+import { OUTPUT_FILE } from './testRunFile';
 import { convertToVp8 } from './videoConvert';
 import type { TestResultsStore } from './testResultsStore';
 import { evidenceKind, formatBytes, MAX_EVIDENCE_FILE_BYTES } from './testReport';
@@ -53,9 +55,20 @@ export interface EvidenceServices {
  * the test case folder itself, which a committed symlink would resolve
  * elsewhere and so pass its own containment check.
  */
-async function resolveEvidenceTarget(
+function resolveEvidenceTarget(
 	services: EvidenceServices,
 	ticketId: string,
+	run: string,
+	file?: string
+): Promise<{ target: string } | { error: string }> {
+	return resolveRunTarget(services, ticketId, [testCaseResultsFolder(ticketId)], run, file);
+}
+
+/** The same for whoever's runs `segments` name: a test case's, or a service suite's. */
+async function resolveRunTarget(
+	services: EvidenceServices,
+	owner: string,
+	segments: readonly string[],
 	run: string,
 	file?: string
 ): Promise<{ target: string } | { error: string }> {
@@ -67,8 +80,7 @@ async function resolveEvidenceTarget(
 	if (!root) {
 		return { error: 'Open a workspace folder to open evidence.' };
 	}
-	const segment = testCaseResultsFolder(ticketId);
-	const evidenceRoot = path.join(root.fsPath, segment);
+	const evidenceRoot = path.join(root.fsPath, ...segments);
 	const requested =
 		file === undefined ? path.join(evidenceRoot, run) : path.join(evidenceRoot, run, file);
 
@@ -76,14 +88,14 @@ async function resolveEvidenceTarget(
 	let target: string;
 	try {
 		[realRoot, target] = await Promise.all([
-			fs.realpath(root.fsPath).then((real) => path.join(real, segment)),
+			fs.realpath(root.fsPath).then((real) => path.join(real, ...segments)),
 			fs.realpath(requested)
 		]);
 	} catch {
-		return { error: `BFAST could not find ${file ?? run} in ${ticketId}'s test results.` };
+		return { error: `BFAST could not find ${file ?? run} in ${owner}'s test results.` };
 	}
 	if (target !== realRoot && !target.startsWith(realRoot + path.sep)) {
-		return { error: `BFAST will not open \`${file ?? run}\` — it is outside the test case's results folder.` };
+		return { error: `BFAST will not open \`${file ?? run}\` — it is outside ${owner}'s results folder.` };
 	}
 	return { target };
 }
@@ -115,12 +127,7 @@ export async function openEvidence(
 
 	const kind = evidenceKind(file);
 	if (kind === 'text') {
-		try {
-			const document = await vscode.workspace.openTextDocument(vscode.Uri.file(target));
-			await vscode.window.showTextDocument(document, { preview: false });
-		} catch {
-			void vscode.window.showWarningMessage(`BFAST could not open \`${file}\`.`);
-		}
+		await openAt(target);
 		return;
 	}
 	if (kind === 'video' || kind === 'image') {
@@ -258,14 +265,87 @@ export async function openTraceSource(file: string, line: number, column?: numbe
 		void vscode.window.showWarningMessage(`BFAST could not find \`${file}\` in this workspace.`);
 		return;
 	}
-	const row = Math.max(0, Math.floor(line) - 1);
+	await openAt(target, line, column);
+}
+
+/** A suite run's `output.log` in an editor, or its folder in the file manager. */
+export async function openSuiteRun(
+	services: EvidenceServices,
+	serviceId: string,
+	suite: SuiteKind,
+	run: string,
+	what: 'log' | 'folder'
+): Promise<void> {
+	const resolved = await resolveRunTarget(
+		services,
+		`${serviceId} ${suite}`,
+		serviceResultsSegments(serviceId, suite),
+		run,
+		what === 'log' ? OUTPUT_FILE : undefined
+	);
+	if ('error' in resolved) {
+		void vscode.window.showWarningMessage(resolved.error);
+	} else if (what === 'log') {
+		await openAt(resolved.target);
+	} else {
+		await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(resolved.target));
+	}
+}
+
+/**
+ * The file a suite's test is in, at a line. Some tools report it from a folder
+ * of their own — Playwright from its `testDir` — so one that is not where the
+ * path says is looked for anywhere under the service's folder.
+ */
+export async function openSuiteSource(
+	services: EvidenceServices,
+	folder: string,
+	file: string,
+	line?: number
+): Promise<void> {
+	const root = services.workspaceRoot();
+	if (root === undefined) {
+		return;
+	}
+	const named = await insideWorkspace(root, path.resolve(root, folder, file));
+	// A name is not a pattern: `[id].test.ts` is one file.
+	const pattern = `**/${file.replace(/[[\]{}*?]/g, '?')}`;
+	const target =
+		named ??
+		(
+			await vscode.workspace.findFiles(
+				new vscode.RelativePattern(vscode.Uri.file(path.join(root, folder)), pattern),
+				'**/node_modules/**',
+				1
+			)
+		)[0]?.fsPath;
+	if (target === undefined) {
+		void vscode.window.showWarningMessage(`BFAST could not find \`${file}\` in \`${folder}\`.`);
+		return;
+	}
+	await openAt(target, line);
+}
+
+/** The real path of a file, when it is one and no link leads it out of the workspace. */
+async function insideWorkspace(root: string, file: string): Promise<string | undefined> {
+	try {
+		const [realRoot, real] = await Promise.all([fs.realpath(root), fs.realpath(file)]);
+		return real.startsWith(realRoot + path.sep) && (await isFile(real)) ? real : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** A file in an editor tab of its own, at a place in it when one is given. */
+async function openAt(target: string, line?: number, column?: number): Promise<void> {
+	const row = Math.max(0, Math.floor(line ?? 1) - 1);
 	const col = Math.max(0, Math.floor(column ?? 1) - 1);
 	try {
 		const document = await vscode.workspace.openTextDocument(vscode.Uri.file(target));
 		const position = new vscode.Position(Math.min(row, Math.max(0, document.lineCount - 1)), col);
 		await vscode.window.showTextDocument(document, {
 			preview: false,
-			selection: new vscode.Range(position, position)
+			...(line === undefined ? {} : { selection: new vscode.Range(position, position) })
 		});
 	} catch {
 		void vscode.window.showWarningMessage(`BFAST could not open \`${target}\`.`);

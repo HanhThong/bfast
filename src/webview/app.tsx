@@ -1,13 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentDefinition } from '../ai/agent';
 import type { TestRunRecord, TicketDetail } from '../data/types';
 import type { LinkRelation } from '../data/ticketLinks';
-import type { TestLane, TestLogLine, TestReport, TestServiceOption } from '../testing/testReport';
+import { settledLane, type TestLane, type TestLogLine, type TestReport, type TestServiceOption } from '../testing/testReport';
 import type { TraceReport } from '../shared/playwrightTrace';
 import { toggleAiPanel } from '../shared/aiPanel';
 import { markReviewStale, needsReview, openReview, type AiReview } from '../shared/aiReview';
+import {
+	EMPTY_SERVICES,
+	pressRun,
+	reduceServices,
+	type ServicesPanel
+} from '../shared/servicesPanel';
+import { EMPTY_VIEW, settleLanes, type Place, type TestsView } from '../shared/testsView';
 import { applyTextEdit, imageMarkdown, insertText } from '../shared/markdownFormat';
 import type { PageState } from './components/pagePane';
+import { TestsPane } from './components/testsPane';
+import type { TestsActions } from './components/testsParts';
 import { TicketDetailPane } from './components/ticketDetail';
 import type { ImageSource } from './imageInsert';
 import { channel, designTab, designTabId, getState, setState, type DetailTab } from './vscodeApi';
@@ -49,31 +58,36 @@ const MAX_ACTIVITY = 200;
  * Everything the Tests tab shows: the report the host built, and the batch
  * it is following — its lanes and its log, kept whole-line from the runner's
  * chunks. `runs` and `output` are the tiers fetched on demand, keyed by test
- * case and by `<testCase>/<run>`; both are dropped when a new report lands.
- * The two selections live here rather than in the pane, which unmounts on a
- * tab switch. They are not persisted across a reload: a run folder may not
- * survive a `git pull`, and the default is what a reload wants anyway.
+ * case and by `<testCase>/<run>`. What is picked and opened is `TestsView`, held
+ * beside it because the pane unmounts on a tab switch, and not persisted across
+ * a reload: a run folder may not survive a `git pull`, and the default is what a
+ * reload wants anyway.
  */
 export interface TestsState {
 	report?: TestReport;
 	evidenceBases: Record<string, string>;
-	configured: boolean;
+	/** `tests.command`, when the settings have one. */
+	command?: string;
 	evidenceConfigured: boolean;
 	canOpenEvidence: boolean;
 	concurrency: number;
-	/** `tests.services`, for a test case board's service picker. */
+	/** `tests.services`: a tab each, beside the project's. */
 	services: TestServiceOption[];
 	/** The root of the batch being followed, while one runs. */
 	running?: string;
-	/** Run was pressed and the host has not answered yet — Stop is up already. */
-	starting: boolean;
+	/** Run was pressed, for this batch and on this tab, and the host has not answered yet — Stop is up already. */
+	starting?: { root: string; service: Place };
 	loading: boolean;
 	lanes: Record<string, TestLane>;
 	log: TestLogLine[];
 	/** The unfinished last line of each test case's output. */
 	partial: Record<string, string>;
-	done?: string;
 	error?: string;
+	/**
+	 * Why the last batch ended early. Apart from `error`, which the next report
+	 * clears, and one is read as soon as a batch ends; this stays until the next run.
+	 */
+	aborted?: string;
 	runs: Record<string, { runs: TestRunRecord[]; total: number }>;
 	output: Record<string, { text: string; truncated: boolean }>;
 	/** Bytes fetched for the fallback player, by `<testCase>/<run>/<file>`. */
@@ -88,28 +102,14 @@ export interface TestsState {
 	traceFrames: Record<string, { data: string; mime: string } | { error: string }>;
 	/** What "Open in Playwright Trace Viewer" will do. */
 	traceViewer: 'command' | 'playwright' | 'none';
-	/**
-	 * The hierarchy row picked on a parent's board. `undefined` is the default
-	 * (`defaultTestCase`), so a stale id costs nothing: the pane resolves it
-	 * at render time and falls back.
-	 */
-	selectedTestCase?: string;
-	/**
-	 * The history row picked on a test case's board. `undefined` follows the
-	 * latest run — what a run landing mid-batch should do — and only a click
-	 * on an earlier run pins one.
-	 */
-	selectedRun?: string;
 }
 
 const EMPTY_TESTS: TestsState = {
 	evidenceBases: {},
-	configured: false,
 	evidenceConfigured: false,
 	canOpenEvidence: false,
 	concurrency: 1,
 	services: [],
-	starting: false,
 	loading: false,
 	lanes: {},
 	log: [],
@@ -211,6 +211,9 @@ export function App() {
 	/** Which in-tab tab is up; persisted, so a reload lands back on it. */
 	const [tab, setTab] = useState<DetailTab>(restored.tab ?? 'description');
 	const [tests, setTests] = useState<TestsState>(EMPTY_TESTS);
+	/** The service tabs of the Tests tab. */
+	const [services, setServices] = useState<ServicesPanel>(EMPTY_SERVICES);
+	const [testsView, setTestsView] = useState<TestsView>(EMPTY_VIEW);
 	const [designs, setDesigns] = useState<DesignState>(EMPTY_DESIGNS);
 	/**
 	 * Bumped whenever the report should be read again: the ticket changed, a
@@ -352,8 +355,10 @@ export function App() {
 					if (ticketRef.current?.id !== message.ticket.id) {
 						// A different ticket: nothing of the old one's runs applies.
 						setTests(EMPTY_TESTS);
+						setServices(EMPTY_SERVICES);
+						setTestsView(EMPTY_VIEW);
 						setReportVersion((version) => version + 1);
-					} else if (testsRef.current.running === undefined && !testsRef.current.starting) {
+					} else if (testsRef.current.running === undefined && testsRef.current.starting === undefined) {
 						// The same ticket reloaded with no batch live — a `git pull`, a status
 						// written by hand. A parent's own `updatedAt` never moves when a child's
 						// run lands, so the reload is the only signal; the host coalesces builds.
@@ -788,19 +793,19 @@ export function App() {
 						...current,
 						report: message.report,
 						evidenceBases: message.evidenceBases,
-						configured: message.configured,
+						command: message.command,
 						evidenceConfigured: message.evidenceConfigured,
 						canOpenEvidence: message.canOpenEvidence,
 						traceViewer: message.traceViewer,
 						concurrency: message.concurrency,
 						services: message.services,
 						running: message.running,
-						starting: false,
+						starting: undefined,
 						loading: false,
 						error: undefined,
 						// A live batch's snapshot is authoritative; otherwise the last
 						// batch's lanes and log stay on screen to be read.
-						lanes: message.batch ? message.batch.lanes : current.lanes,
+						lanes: message.batch ? message.batch.lanes : settleLanes(current.lanes),
 						log: message.batch ? message.batch.log : current.log,
 						// The earlier-runs tier may have grown; a run's output never changes,
 						// and a card that already asked for it would not ask again.
@@ -808,6 +813,17 @@ export function App() {
 					}));
 					break;
 				}
+
+				case 'servicesReport':
+				case 'servicesProgress':
+				case 'servicesError':
+				case 'servicesRuns':
+				case 'servicesOutput':
+				case 'servicesTests':
+					if (message.id === ticketRef.current?.id) {
+						setServices((current) => reduceServices(current, message));
+					}
+					break;
 
 				case 'testsRuns':
 					if (message.id === ticketRef.current?.id) {
@@ -849,9 +865,9 @@ export function App() {
 							return {
 								...current,
 								running: message.id,
-								starting: false,
+								starting: undefined,
 								error: undefined,
-								done: undefined,
+								aborted: undefined,
 								lanes,
 								log: [],
 								partial: {}
@@ -861,17 +877,15 @@ export function App() {
 							if (
 								event.kind === 'done' &&
 								current.running === undefined &&
-								current.starting &&
-								message.id === ticketRef.current?.id
+								message.id === current.starting?.root
 							) {
-								// The board's own batch ended before it had a scope — a missing
-								// working directory, say. Stop has to come down.
+								// The batch ended before it had a scope — a missing working
+								// directory, say. Stop has to come down.
 								return {
 									...current,
-									starting: false,
-									done: event.message,
+									starting: undefined,
 									...(event.summary === undefined || event.summary.abortedWith
-										? { error: event.message }
+										? { aborted: event.message }
 										: {})
 								};
 							}
@@ -917,11 +931,7 @@ export function App() {
 									...current,
 									lanes: {
 										...current.lanes,
-										[id]: {
-											...current.lanes[id],
-											status: event.result.outcome,
-											...(event.result.message ? { note: event.result.message } : {})
-										}
+										[id]: settledLane(current.lanes[id], event.result)
 									},
 									log: [...current.log, ...flushed].slice(-MAX_TEST_LOG_LINES),
 									partial,
@@ -949,12 +959,12 @@ export function App() {
 								return {
 									...current,
 									running: undefined,
-									starting: false,
-									done: event.message,
+									starting: undefined,
+									lanes: settleLanes(current.lanes),
 									// An abort or a thrown runner is an error whichever side of
 									// `scope` it landed on.
 									...(event.summary === undefined || event.summary.abortedWith
-										? { error: event.message }
+										? { aborted: event.message }
 										: {}),
 									log: [...current.log, ...flushed].slice(-MAX_TEST_LOG_LINES),
 									partial: {}
@@ -1031,11 +1041,15 @@ export function App() {
 					}
 					break;
 
+				case 'showTab':
+					changeTab(message.tab);
+					break;
+
 				case 'testsError':
 					if (message.id === ticketRef.current?.id) {
 						setTests((current) => ({
 							...current,
-							starting: false,
+							starting: undefined,
 							loading: false,
 							error: message.message
 						}));
@@ -1087,105 +1101,80 @@ export function App() {
 		setAiInstruction(next.instruction);
 	}, [aiInstruction, aiOpen]);
 
-	const runTests = useCallback(() => {
-		const current = ticketRef.current;
-		if (!current) {
-			return;
-		}
-		// Stop is up before the host has spoken; the first event hands authority back.
-		setTests((state) => ({ ...state, starting: true, error: undefined, done: undefined }));
-		postMessage({ type: 'testsRun', id: current.id });
-	}, []);
-
-	const cancelTests = useCallback(() => {
-		const current = ticketRef.current;
-		if (current) {
-			const root = testsRef.current.running;
-			postMessage({ type: 'testsCancel', id: current.id, ...(root ? { root } : {}) });
-		}
-	}, []);
-
-	const loadRuns = useCallback((testCase: string) => {
-		const current = ticketRef.current;
-		if (current) {
-			postMessage({ type: 'testsRuns', id: current.id, testCase });
-		}
-	}, []);
-
-	const loadOutput = useCallback((testCase: string, run: string) => {
-		const current = ticketRef.current;
-		if (current) {
-			postMessage({ type: 'testsOutput', id: current.id, testCase, run });
-		}
-	}, []);
-
-	const selectTestCase = useCallback((id: string) => {
-		// A new test case starts on its latest run; a pinned older run was the other's.
-		setTests((state) => ({ ...state, selectedTestCase: id, selectedRun: undefined }));
-	}, []);
-
-	const selectRun = useCallback((id: string | undefined) => {
-		setTests((state) => ({ ...state, selectedRun: id }));
-	}, []);
-
-	const openEvidence = useCallback((testCase: string, run: string, file?: string) => {
-		const current = ticketRef.current;
-		if (current) {
-			postMessage({ type: 'openEvidence', id: current.id, testCase, run, ...(file ? { file } : {}) });
-		}
-	}, []);
-
-	const loadMedia = useCallback((testCase: string, run: string, file: string, convert?: boolean) => {
-		const current = ticketRef.current;
-		if (current) {
-			postMessage({ type: 'testsMedia', id: current.id, testCase, run, file, ...(convert ? { convert: true } : {}) });
-		}
-	}, []);
-
-	const loadTrace = useCallback((testCase: string, run: string, file: string) => {
-		const current = ticketRef.current;
-		if (current) {
-			const key = `${testCase}/${run}/${file}`;
-			setTests((state) => ({ ...state, traces: { ...state.traces, [key]: { status: 'loading' } } }));
-			postMessage({ type: 'testsTrace', id: current.id, testCase, run, file });
-		}
-	}, []);
-
-	const loadTraceFrame = useCallback((testCase: string, run: string, file: string, frame: string) => {
-		const current = ticketRef.current;
-		if (current) {
-			postMessage({ type: 'testsTraceFrame', id: current.id, testCase, run, file, frame });
-		}
-	}, []);
-
-	const openTraceViewer = useCallback((testCase: string, run: string, file: string) => {
-		const current = ticketRef.current;
-		if (current) {
-			postMessage({ type: 'openTraceViewer', id: current.id, testCase, run, file });
-		}
-	}, []);
-
-	const openTraceSource = useCallback((file: string, line: number, column?: number) => {
-		const current = ticketRef.current;
-		if (current) {
-			postMessage({
-				type: 'openTraceSource',
-				id: current.id,
-				file,
-				line,
-				...(column !== undefined ? { column } : {})
-			});
-		}
+	// Everything the Tests tab asks for, with the board's ticket added. One object
+	// that never changes, so an effect in the pane can name it.
+	const testsActions = useMemo((): TestsActions => {
+		const ask = (send: (id: string) => void): void => {
+			const id = ticketRef.current?.id;
+			if (id !== undefined) {
+				send(id);
+			}
+		};
+		return {
+			run: (service, testCase) =>
+				ask((id) => {
+					// Stop is up before the host has spoken; the first event hands authority back.
+					setTests((state) => ({
+						...state,
+						starting: { root: testCase ?? id, service },
+						error: undefined,
+						aborted: undefined
+					}));
+					postMessage({ type: 'testsRun', id, service, ...(testCase ? { testCase } : {}) });
+				}),
+			stop: () =>
+				ask((id) => {
+					const { running, starting } = testsRef.current;
+					const root = running ?? starting?.root;
+					postMessage({ type: 'testsCancel', id, ...(root ? { root } : {}) });
+				}),
+			loadRuns: (testCase) => ask((id) => postMessage({ type: 'testsRuns', id, testCase })),
+			loadOutput: (testCase, run) => ask((id) => postMessage({ type: 'testsOutput', id, testCase, run })),
+			loadMedia: (testCase, run, file, convert) =>
+				ask((id) =>
+					postMessage({ type: 'testsMedia', id, testCase, run, file, ...(convert ? { convert: true } : {}) })
+				),
+			loadTrace: (testCase, run, file) =>
+				ask((id) => {
+					const key = `${testCase}/${run}/${file}`;
+					setTests((state) => ({ ...state, traces: { ...state.traces, [key]: { status: 'loading' } } }));
+					postMessage({ type: 'testsTrace', id, testCase, run, file });
+				}),
+			loadTraceFrame: (testCase, run, file, frame) =>
+				ask((id) => postMessage({ type: 'testsTraceFrame', id, testCase, run, file, frame })),
+			openTraceViewer: (testCase, run, file) =>
+				ask((id) => postMessage({ type: 'openTraceViewer', id, testCase, run, file })),
+			openTraceSource: (file, line, column) =>
+				ask((id) =>
+					postMessage({ type: 'openTraceSource', id, file, line, ...(column !== undefined ? { column } : {}) })
+				),
+			openEvidence: (testCase, run, file) =>
+				ask((id) => postMessage({ type: 'openEvidence', id, testCase, run, ...(file ? { file } : {}) })),
+			runSuite: (service, suite) =>
+				ask((id) => {
+					setServices((state) => pressRun(state, service, suite));
+					postMessage({ type: 'servicesRun', id, service, suite });
+				}),
+			stopSuite: (service, suite) => ask((id) => postMessage({ type: 'servicesCancel', id, service, suite })),
+			loadSuiteRuns: (service, suite) => ask((id) => postMessage({ type: 'servicesRuns', id, service, suite })),
+			loadSuiteOutput: (service, suite, run) =>
+				ask((id) => postMessage({ type: 'servicesOutput', id, service, suite, run })),
+			loadSuiteTests: (service, suite, run) =>
+				ask((id) => postMessage({ type: 'servicesTests', id, service, suite, run })),
+			openSuiteRun: (service, suite, run, what) =>
+				ask((id) => postMessage({ type: 'servicesOpenRun', id, service, suite, run, what })),
+			openSuiteSource: (service, suite, file, line) =>
+				ask((id) =>
+					postMessage({ type: 'servicesSource', id, service, suite, file, ...(line !== undefined ? { line } : {}) })
+				),
+			setService: (service) => ask((id) => postMessage({ type: 'testsSetService', id, service })),
+			openTicket: (id, tab) => postMessage({ type: 'openTicket', id, ...(tab ? { tab } : {}) }),
+			openSettings: () => postMessage({ type: 'openSettings' }),
+			change: setTestsView
+		};
 	}, []);
 
 	const openTicket = useCallback((id: string) => postMessage({ type: 'openTicket', id }), []);
-	const openSettings = useCallback(() => postMessage({ type: 'openSettings' }), []);
-	const setTestCaseService = useCallback((service: string | null) => {
-		const id = ticketRef.current?.id;
-		if (id !== undefined) {
-			postMessage({ type: 'testsSetService', id, service });
-		}
-	}, []);
 	const linkTicket = useCallback(() => {
 		const current = ticketRef.current;
 		if (current) {
@@ -1538,22 +1527,11 @@ export function App() {
 				onDesignDraftChange={changeDesignDraft}
 				onDesignImage={requestDesignImage}
 				onDesignImageError={designError}
-				tests={tests}
-				onTestsRun={runTests}
-				onTestsCancel={cancelTests}
-				onTestsLoadRuns={loadRuns}
-				onTestsLoadOutput={loadOutput}
-				onTestsLoadMedia={loadMedia}
-				onTestsLoadTrace={loadTrace}
-				onTestsLoadTraceFrame={loadTraceFrame}
-				onTestsOpenTraceViewer={openTraceViewer}
-				onTestsOpenTraceSource={openTraceSource}
-				onTestsSelectCase={selectTestCase}
-				onTestsSelectRun={selectRun}
-				onOpenEvidence={openEvidence}
+				testsPane={
+					<TestsPane state={tests} services={services} view={testsView} actions={testsActions} />
+				}
+				testCount={tests.report?.testCases.length}
 				onOpenTicket={openTicket}
-				onOpenSettings={openSettings}
-				onSetTestCaseService={setTestCaseService}
 				onLinkTicket={linkTicket}
 				onUnlinkTicket={unlinkTicket}
 				mode={mode}

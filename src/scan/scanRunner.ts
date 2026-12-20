@@ -27,6 +27,7 @@ import {
 	validateProjectKey,
 	type ScanSettings
 } from '../settings/scanSettings';
+import { planCoverage, type ScanCoverageAccess } from './scanCoverage';
 import type { ScanRunSummary, ScanServerStore } from './scanServerStore';
 import {
 	ScanCancelledError,
@@ -70,6 +71,8 @@ export interface ScanRunDeps {
 	 * This runner still never learns environments exist.
 	 */
 	resolveDirectory?: (ticketId: string) => Promise<string | undefined>;
+	/** The project's test coverage, for a scan of the workspace. Absent means none is ever sent. */
+	coverage?: ScanCoverageAccess;
 	onProgress?: (progress: ScanRunProgress) => void;
 	/** Injected so a test does not depend on the clock. */
 	now?: () => Date;
@@ -166,7 +169,20 @@ export async function runScan(
 			throw new ScanCancelledError();
 		}
 
+		const { coverage, plan } = await planCoverage(deps.coverage, deps.provider, target);
+		if (cancelled) {
+			throw new ScanCancelledError();
+		}
+
 		progress('scanning', `Scanning ${target.directory}`);
+		if (coverage && plan?.kind === 'report') {
+			deps.onProgress?.({
+				kind: 'output',
+				text:
+					`— Test coverage of ${plan.files} ${plan.files === 1 ? 'file' : 'files'} sent as ${coverage.property}` +
+					`${plan.leftOut > 0 ? `; ${plan.leftOut} left out, changed since they were measured` : ''}\n`
+			});
+		}
 		const operation = deps.provider.scan(
 			{
 				directory: target.directory,
@@ -175,7 +191,8 @@ export async function runScan(
 				...(ticketId ? { ticketId } : {}),
 				endpoint: ready.endpoint,
 				credentials: ready.credentials,
-				idleTimeoutMs: scanIdleTimeoutMs(settings)
+				idleTimeoutMs: scanIdleTimeoutMs(settings),
+				...(coverage ? { coverage } : {})
 			},
 			(event) => {
 				// The importing phase is the provider's own; it announces it in a

@@ -1,0 +1,160 @@
+---
+title: Starter project
+---
+
+# Starter project: React and NestJS
+
+**[bfast-react-nestjs-boilerplate](https://github.com/HanhThong/bfast-react-nestjs-boilerplate)** is a
+project to start your own app from. Accounts, sign-in and eight languages already work, and BFAST is
+set up around them: tickets, an environment, and tests at three levels.
+
+To see every BFAST feature on a larger app instead, open the
+[example project](./example-project.mdx).
+
+![The starter app after signing up: "Welcome, Emma Wilson", her profile, and a card saying "Your app's first feature will live here"](/img/screens/starter-home.png)
+
+## What is in the repository
+
+| Part | What it is |
+| --- | --- |
+| `services/app-service` | The API: NestJS, TypeORM and Postgres |
+| `services/web-client` | The web app: React, Vite, Redux Toolkit and i18next |
+| `e2e/` | Playwright browser tests, one test per test case, with a trace of each run and a video of the ones that open the app |
+| `docker-compose.yaml` | The stack. `docker-compose.dev.yaml` runs it from a terminal, `docker-compose.agent.yaml` from BFAST |
+| `.tracker/` | 71 tickets: 2 epics, 8 stories, 28 acceptance criteria and 33 test cases, with sequence diagrams and UI designs |
+| `.bfast/` | Agents and skills, Implement prompt templates, and the results of test runs |
+| `.vscode/bfast.json` | BFAST's settings |
+| `.mcp.json` | Connects Claude Code to BFAST's [MCP server](../guides/mcp-server.mdx) |
+
+## Open it
+
+You need Docker, git, Node 26, pnpm 12, and VS Code with BFAST installed.
+
+```bash
+git clone https://github.com/HanhThong/bfast-react-nestjs-boilerplate.git
+cd bfast-react-nestjs-boilerplate
+pnpm install
+pnpm --dir e2e exec playwright install --with-deps chromium
+code .
+```
+
+Click the **B** icon. The tickets are there at once, because the settings are in the repository. Then
+open the settings (gear icon), type your name on the **General** tab and **Save**: it is the name your
+test runs and ticket changes are recorded under.
+
+## Start the app
+
+In **Environments**, click **Create Master Environment**, then **▷ Start Environment** on the **Master**
+row. The first start installs the dependencies in the containers, which takes a few minutes.
+
+![The Environments section: Master running, its two ports, and the stack's containers, with the workspace one exited](/img/screens/starter-environment.png)
+
+Click the `AGENT_CLIENT_PORT` row to open the app and sign up. Your port numbers can differ: BFAST
+takes the first free ones from 33000. The `workspace` container only installs the dependencies, so
+**Exited (0)** is how it should look.
+
+## Run the tests
+
+The project is tested at three levels. Each has its place on a story's **Tests** tab:
+
+| Tab | Section | What runs | Needs |
+| --- | --- | --- | --- |
+| **Project** | E2E | The story's test cases, in a browser on the whole stack | The master environment |
+| **app-service** | Unit | The API's unit tests | Nothing |
+| **app-service** | E2E | The API over HTTP, on a real Postgres the tests start themselves | Docker |
+| **web-client** | Unit | The web app's unit tests | Nothing |
+
+### The whole project
+
+Double-click **ST-1.2 Sign in**, open its **Tests** tab and click **Run 5**. BFAST runs the five test
+cases one after another, each with the Playwright test that carries its id:
+
+![The Project tab of the Sign in story: five test cases passed, with the run history and the video of the picked one](/img/screens/starter-tests-project.png)
+
+Click a test case to see its run history, video and output. **Open test case** goes one level further,
+to the steps of the test and the page as it was at each of them:
+
+![The board of "A wrong password shows the shared error": its nine steps, and the sign-in page showing the error at the last one](/img/screens/starter-test-case.png)
+
+### One service
+
+Open the **app-service** tab and click **Run all** beside **Unit**:
+
+![The app-service tab: 12 unit tests by folder, two runs in the history, the coverage and the output](/img/screens/starter-tests-unit.png)
+
+Then scroll to **E2E** and click **Run all** there, with **Whole suite** on:
+
+![The app-service E2E section: 61 tests in four files, 94.7% of lines covered](/img/screens/starter-tests-e2e.png)
+
+- Open a folder or a file to see its tests, and type in **Find a test** to search them.
+- **All 61 tests** shows the run as a whole: its output and its coverage.
+- A suite belongs to the service and not to a story, so every story shows the same one. Running it
+  changes no ticket.
+- The unit tests cover few lines because they check small rules, such as the sign-in limit. The e2e tests
+  send real requests, so they reach most of the code.
+
+**web-client** has one suite, **Unit**. Its screens are tested from **Project**.
+
+## How the tests are set up
+
+```json title=".vscode/bfast.json"
+"tests": {
+  "command": "pnpm --dir e2e exec playwright test --grep \"{{id}} \"",
+  "evidence": "e2e/evidence/**/{{id}}.*",
+  "concurrency": 1,
+  "services": [
+    {
+      "id": "app-service", "name": "app-service", "folder": "services/app-service",
+      "unit": {
+        "command": "pnpm test:cov",
+        "coverage": "coverage/lcov.info",
+        "report": "test-results/unit.xml"
+      },
+      "e2e": {
+        "command": "pnpm test:e2e:cov",
+        "coverage": "coverage/e2e/lcov.info",
+        "report": "test-results/e2e.xml"
+      }
+    },
+    {
+      "id": "web-client", "name": "web-client", "folder": "services/web-client",
+      "unit": {
+        "command": "pnpm test:cov",
+        "coverage": "coverage/lcov.info",
+        "report": "test-results/unit.xml"
+      }
+    }
+  ]
+}
+```
+
+- **`command`** runs one test case. Every Playwright test's title starts with the id of its ticket, and the
+  space after `{{id}}` keeps `TC-1.1.1.1` from also matching `TC-1.1.1.10`.
+- **`report`** is what lists each test on the board. `test:cov` and `test:e2e:cov` have Vitest write it as
+  well as its usual output:
+
+  ```json title="services/app-service/package.json"
+  "test:cov": "vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=test-results/unit.xml"
+  ```
+
+- **`coverage`** is the lcov file the same command writes. Both Vitest configs ask for it with
+  `coverage: { reporter: ['text-summary', 'lcov'] }`.
+- **The e2e suite has no `compose` list**, because its tests start their own Postgres. A suite that needs
+  the stack names its compose services there, and BFAST starts them first: the
+  [example project](./example-project.mdx#tests) does that.
+- **The reports and the coverage are ignored in git.** BFAST files a copy with each run in
+  `.bfast/test-results/`.
+
+The same fields are on the **Tests** tab of the settings form. See
+[Services](../guides/run-tests.mdx#services) for all of them.
+
+## Build your first feature
+
+1. Click **+** in the Tickets title bar to create an epic, then right-click it → **Generate Stories…**,
+   or write the stories yourself. See [Break a ticket down](../guides/generate.mdx).
+2. Right-click a story → **Create Environment** for a copy of the stack on a branch of its own. See
+   [Environments](../guides/environments.mdx).
+3. Right-click the story → **Implement…** to hand it to your coding agent. `CLAUDE.md` tells the agent how
+   this repository is laid out. See [Implement](../guides/implement.mdx).
+4. For each test case, add a Playwright test in `e2e/tests/` whose title starts with its id and a space,
+   then run it from the test case's board.

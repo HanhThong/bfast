@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import {
 	actionAt,
+	actionDetail,
 	buildTraceReport,
 	eventsFor,
 	filmstripFrames,
@@ -12,7 +13,10 @@ import {
 	KNOWN_TRACE_VERSION,
 	parseStacks,
 	parseTraceContext,
+	readableLocator,
 	requestsFor,
+	stepFrame,
+	testSteps,
 	windowFor
 } from '../shared/playwrightTrace';
 import { LIBRARY_EVENTS, ndjson, NETWORK_EVENTS, sampleReport, STACKS } from './traceFixture';
@@ -244,6 +248,62 @@ suite('Playwright trace reader', () => {
 			)
 		]);
 		assert.deepStrictEqual(report.actions.map((action) => action.callId).sort(), ['a', 'b']);
+	});
+
+	test('the steps are the test’s own, with a hook only when it is what failed', () => {
+		const step = (callId: string, method: string, startTime: number, extra: object = {}) => [
+			{ type: 'before', callId, startTime, class: 'Test', method, title: callId, ...extra },
+			{ type: 'after', callId, endTime: startTime + 5, ...(method === 'boom' ? { error: { message: 'boom' } } : {}) }
+		];
+		const steps = (fixture: string) =>
+			testSteps(
+				buildTraceReport([
+					parseTraceContext(
+						ndjson([
+							{ type: 'context-options', origin: 'testRunner', version: 9 },
+							...step('Before Hooks', 'hook', 1),
+							...step('Fixture "page"', fixture, 2, { parentId: 'Before Hooks' }),
+							...step('Sign in', 'test.step', 10),
+							...step('Click', 'pw:api', 11, { parentId: 'Sign in', params: { locator: "getByRole('button', { name: 'Go' })" } }),
+							...step('Attach "error-context"', 'test.attach', 18),
+							...step('After Hooks', 'hook', 20)
+						]),
+						'test'
+					)
+				])
+			);
+		assert.deepStrictEqual(steps('fixture').map(({ title, depth }) => [title, depth]), [['Sign in', 0], ['Click', 1]]);
+		assert.strictEqual(actionDetail(steps('fixture')[1]), 'button “Go”');
+		assert.deepStrictEqual(steps('boom').map(({ title }) => title), ['Fixture "page"', 'Sign in', 'Click']);
+	});
+
+	test('a step’s picture is the last one before the next step, and after the last the last', () => {
+		const frames = [5, 14, 22, 31].map((timestamp, index) => ({
+			type: 'screencast-frame', pageId: 'page@1', sha1: `f${index}.jpeg`, width: 4, height: 3, timestamp
+		}));
+		const action = (callId: string, startTime: number) => [
+			{ type: 'before', callId, startTime, class: 'Frame', method: 'click', pageId: 'page@1' },
+			{ type: 'after', callId, endTime: startTime + 1 }
+		];
+		const report = buildTraceReport([
+			parseTraceContext(ndjson([{ type: 'context-options', version: 8 }, ...frames, ...action('a', 10), ...action('b', 20)]), 'trace')
+		]);
+		const steps = testSteps(report);
+		// The frame at 14 was drawn after `a` had ended, and is what it did.
+		assert.deepStrictEqual(steps.map((step) => stepFrame(report, steps, step)?.timestamp), [14, 31]);
+	});
+
+	test('a plain locator reads as what it finds; the rest stay as written', () => {
+		for (const [locator, text] of [
+			["getByRole('button', { name: 'Sign in' })", 'button “Sign in”'],
+			["getByRole('tab', { name: 'It\\'s', exact: true })", 'tab “It\'s”'],
+			["getByLabel('Password', { exact: true })", '“Password”'],
+			["getByText('No quizzes yet')", '“No quizzes yet”'],
+			["getByRole('row').nth(2)", "getByRole('row').nth(2)"],
+			["locator('#main')", "locator('#main')"]
+		]) {
+			assert.strictEqual(readableLocator(locator), text);
+		}
 	});
 
 	test('times format for a row', () => {

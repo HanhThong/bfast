@@ -5,6 +5,7 @@
 //     TC-1.2.1.1/                               one folder per test case, by id
 //       2026-09-05T10-22-33.123Z/               one folder per run: when it started
 //         run.json  output.log  <evidence files the tests.evidence glob matched>
+//     services/<service id>/<unit|e2e>/         a service's whole suite, the same run folders
 //
 // Keyed by the test case's full id rather than mirroring the tracker's nesting:
 // an id is unique across the tracker, a rename of the ticket moves nothing here,
@@ -16,6 +17,7 @@
 // webview) reads the allow-list from here, and the store reads the folder names.
 
 import { isReservedFileName } from '../data/trackerPaths';
+import type { SuiteKind } from '../settings/testServices';
 
 /**
  * The folder a test case's runs live under. Its id verbatim — `TC-1.2.1.1` is
@@ -25,6 +27,14 @@ import { isReservedFileName } from '../data/trackerPaths';
  */
 export function testCaseResultsFolder(id: string): string {
 	return id.replace(/#/g, '_');
+}
+
+/** Beside the test cases' folders: no ticket id can be `services`. */
+export const SERVICES_FOLDER = 'services';
+
+/** Where one suite of a service files its runs, one path segment each. */
+export function serviceResultsSegments(serviceId: string, kind: SuiteKind): string[] {
+	return [SERVICES_FOLDER, serviceId, kind];
 }
 
 /** Longest an evidence file's stem may be. Tool-generated names run long. */

@@ -136,8 +136,9 @@ See [Environments](../guides/environments.mdx) and
 | `traceFrames` | `auto` \| `resources` \| `screencast` | `auto` | Where Playwright trace screenshots are read from |
 | `concurrency` | number | `1` | Test commands at once, window-wide. 1–8. |
 | `idleTimeout` | number | `300` | Seconds of silence before a run is stopped. 30–3600. |
-| `coverage` | string | — | lcov file the project command writes, relative to `cwd` |
-| `services` | list | — | The repository's services. Each: `id`, `name`, `folder`, `unit` (`command`, `coverage`), `e2e` (`command`, `testCommand`, `coverage`, `compose`). See [Services](../guides/run-tests.mdx#services). |
+| `coverage` | string | — | lcov file the project command writes, relative to `cwd`. Merged into the [project's coverage](../guides/run-tests.mdx#see-the-coverage). |
+| `coverageProperty` | string | `sonar.javascript.lcov.reportPaths` | Analysis property **Scan Workspace** sends the merged coverage under |
+| `services` | list | — | The repository's services. Each: `id`, `name`, `folder`, `unit` (`command`, `coverage`, `report`), `e2e` (`command`, `testCommand`, `coverage`, `report`, `compose`). `command` runs the whole suite, `testCommand` one test case. `coverage` is an lcov file and `report` a [JUnit XML file](../guides/run-tests.mdx#list-every-test), both relative to `folder`. `id` may not be a name Windows reserves, such as `aux` or `con`. See [Services](../guides/run-tests.mdx#services). |
 
 ![Tests tab: Test command, Working directory, Results folder, Evidence files, Open evidence with, Trace screenshots](/img/screens/settings-tests.png)
 

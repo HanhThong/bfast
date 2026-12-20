@@ -57,6 +57,15 @@ export const SCANNER_WORK_MOUNT = '/usr/src';
 export const SCANNER_WORKDIR_MOUNT = '/tmp/.scannerwork';
 
 /**
+ * Where the coverage made for this analysis is mounted, read-only. A folder of
+ * its own rather than the one above, which is the scanner's to manage, and
+ * outside the analysed directory, so nothing is ever written into the repository.
+ */
+export const SCANNER_COVERAGE_MOUNT = '/tmp/bfast-coverage';
+/** The report's name in that folder. */
+export const COVERAGE_REPORT_NAME = 'lcov.info';
+
+/**
  * `docker compose -p <project> --file <base> [--file <override>…] up -d --remove-orphans`.
  *
  * Three deliberate absences, all documented in docs/scan/sonarqube.md: no
@@ -172,6 +181,8 @@ export interface ScannerArgsOptions {
 	sources?: string;
 	exclusions?: string;
 	properties?: readonly ScanProperty[];
+	/** A BFAST-owned folder holding `COVERAGE_REPORT_NAME`, and the property it goes under. */
+	coverage?: { folder: string; property: string };
 	/** True when the analysed directory has no usable `.git` — a worktree, say. */
 	scmDisabled: boolean;
 	/**
@@ -224,6 +235,9 @@ export function scannerDockerArgs(options: ScannerArgsOptions): string[] {
 	args.push('-v', `${options.directory}:${SCANNER_WORK_MOUNT}`);
 	args.push('-v', `${options.cacheDir}:${SCANNER_CACHE_MOUNT}`);
 	args.push('-v', `${options.workDir}:${SCANNER_WORKDIR_MOUNT}`);
+	if (options.coverage) {
+		args.push('-v', `${options.coverage.folder}:${SCANNER_COVERAGE_MOUNT}:ro`);
+	}
 
 	if (options.platform === 'linux' && options.uid !== undefined && options.gid !== undefined) {
 		args.push('-u', `${options.uid}:${options.gid}`);
@@ -288,6 +302,16 @@ export function scannerProperties(options: ScannerArgsOptions): [string, string]
 		properties.push(['sonar.scm.disabled', 'true']);
 	} else if (!inFile.has('sonar.scm.provider') && !inFile.has('sonar.scm.disabled')) {
 		properties.push(['sonar.scm.provider', 'git']);
+	}
+	// A default like the two above: a project that names its own reports, in its
+	// file or in the settings, keeps them.
+	const coverage = options.coverage?.property;
+	if (
+		coverage !== undefined &&
+		!inFile.has(coverage) &&
+		!(options.properties ?? []).some((property) => property.key === coverage)
+	) {
+		properties.push([coverage, `${SCANNER_COVERAGE_MOUNT}/${COVERAGE_REPORT_NAME}`]);
 	}
 	for (const property of options.properties ?? []) {
 		properties.push([property.key, property.value]);

@@ -55,11 +55,16 @@ repository, the workflow file or the GitHub owner breaks the policy until it is 
    - Optionally, if the repository keeps a `CHANGELOG.md`: rename `## [Unreleased]` to `## [1.2.0]`
      and start a new empty `## [Unreleased]` above it. That section becomes the top of the release
      notes. Without a `CHANGELOG.md` the release still runs; its notes are the ones GitHub writes.
-3. **Tag the commit and push the tag:**
+   - The install command in
+     [`web-docs/docs/getting-started/installation.mdx`](web-docs/docs/getting-started/installation.mdx)
+     names the file to download: make it `bfast-1.2.0.vsix`. No check catches an old version there.
+3. **Push the commit, then tag it and push the tag.** The commit goes first: a tag on one that is not on
+   GitHub's `master` yet stops the run at **Version**.
 
    ```bash
    git checkout master
-   git pull
+   git pull origin master
+   git push origin master
    git tag v1.2.0
    git push origin v1.2.0
    ```

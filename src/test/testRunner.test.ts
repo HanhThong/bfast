@@ -8,6 +8,8 @@
 // `src/test/fixtures/workspace/.tracker*/` covers the scratch on a crashed run.
 
 import * as assert from 'assert';
+import * as fs from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { FileTicketStore } from '../data/fileTicketStore';
 import type { TrackerContext } from '../data/trackerContext';
@@ -620,6 +622,32 @@ suite('Test runner', () => {
 		assert.strictEqual(fake.requests.length, 1);
 	});
 
+	test('a batch stopped while another run holds the slot ends at once', async () => {
+		const fake = new FakeProcessRunner();
+		const slots = sharedLimiter(() => 1);
+		const release = await slots.acquire({});
+		let stop: (() => void) | undefined;
+		const running = runTests(deps(fake, { command: 'run {{id}}' }, { slots }), 'EP-1', {
+			onCancel: (cancel) => (stop = cancel)
+		});
+		await settled(() => stop !== undefined);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		stop?.();
+		// The slot is still held: before this, the batch waited for it here.
+		const summary = await running;
+		assert.deepStrictEqual(
+			summary.results.map((result) => result.outcome),
+			['skipped', 'skipped', 'skipped']
+		);
+		assert.strictEqual(summary.cancelled, true);
+		assert.strictEqual(fake.requests.length, 0);
+
+		release();
+		const next = await slots.acquire({});
+		next();
+	});
+
 	// docs/tests/services.md §Assigning a test case to a service.
 	suite('services', () => {
 		const ORDERS = '.tracker-evidence/orders';
@@ -667,6 +695,54 @@ suite('Test runner', () => {
 				assert.strictEqual(request.env?.ORDERS_PORT, '41001');
 			}
 			assert.strictEqual(summary.passed, 3);
+		});
+
+		test('each test case takes the coverage of the command it ran, and a service’s is never missed', async () => {
+			await store.setService('TC-1.1.1', 'orders');
+			await writeSource('orders/src/a.ts', 'a');
+			const written = (file: string, source: string) =>
+				fs.writeFileSync(file, `SF:${source}\nDA:1,1\nend_of_record\n`);
+			const settings: TestsSettings = {
+				command: 'run {{id}}',
+				cwd: '.tracker-evidence',
+				coverage: 'lcov.info',
+				services: [
+					{ id: 'orders', folder: ORDERS, e2e: { testCommand: 'e2e {{id}}', coverage: 'lcov.info' } }
+				]
+			};
+			const fake = new FakeProcessRunner({
+				respond: (request) => {
+					const line = lineOf(request);
+					if (line === 'run TC-1.1.1.1') {
+						written(path.join(request.cwd!, 'lcov.info'), 'orders/src/a.ts');
+					} else if (line === 'e2e TC-1.1.1') {
+						written(path.join(request.cwd!, 'lcov.info'), 'src/a.ts');
+					}
+					// The third writes none: the first one's file is still there, milliseconds old.
+					return undefined;
+				}
+			});
+			const summary = await runTests(deps(fake, settings), 'ST-1.1');
+			const byId = new Map(summary.results.map((result) => [result.ticket.id, result]));
+			const source = '.tracker-evidence/orders/src/a.ts';
+			for (const id of ['TC-1.1.1.1', 'TC-1.1.1']) {
+				assert.deepStrictEqual(byId.get(id)?.run?.coverage?.lines, { found: 1, hit: 1 }, id);
+				const latest = await results.latestCoverage({ testCase: id });
+				assert.deepStrictEqual(Object.keys((await latest!.read()).hashes), [source]);
+				assert.strictEqual(byId.get(id)?.message, undefined);
+			}
+			assert.strictEqual(byId.get('TC-1.1.2')?.run?.coverage, undefined);
+			assert.match(byId.get('TC-1.1.2')?.message ?? '', /^Coverage: lcov\.info was not written by this run/);
+
+			// The setting describes the suite: one test case writing none is not news.
+			const quiet = await runTests(deps(new FakeProcessRunner({
+				respond: (request) => {
+					fs.rmSync(path.join(request.cwd!, 'lcov.info'), { force: true });
+					return undefined;
+				}
+			}), settings), 'TC-1.1.1');
+			assert.strictEqual(quiet.results[0].message, undefined);
+			assert.strictEqual(quiet.results[0].run?.warnings, undefined);
 		});
 
 		test('a service that cannot run its test case is an error, never the project command', async () => {

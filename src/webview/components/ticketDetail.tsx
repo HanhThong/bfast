@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BoldSpans } from './boldSpans';
 import type { HistoryEntry, TicketDetail, TicketLinkView } from '../../data/types';
 import { LINK_RELATION_INFO, LINK_RELATIONS, type LinkRelation } from '../../data/ticketLinks';
 import type { AgentDefinition } from '../../ai/agent';
-import type { AiState, BoardMode, DesignState, TestsState } from '../app';
+import type { AiState, BoardMode, DesignState } from '../app';
 import { designTab, designTabId, type DetailTab } from '../vscodeApi';
 import { designOutput, resolveStyle, type DesignStyle } from '../../design/designDocument';
 import type { AiEditedTicket } from '../../shared/protocol';
@@ -16,7 +16,6 @@ import { DesignPane } from './designPane';
 import { PlusIcon, SparkleIcon } from './icons';
 import { STATUS_LABEL, TYPE_BADGE, TYPE_LABEL } from './labels';
 import { Markdown } from './markdown';
-import { TestsPane } from './testRuns';
 
 interface TicketDetailPaneProps {
 	ticket?: TicketDetail;
@@ -35,24 +34,11 @@ interface TicketDetailPaneProps {
 	onDesignDraftChange: (draft: string) => void;
 	onDesignImage: (source: ImageSource, start: number, end: number) => void;
 	onDesignImageError: (message: string) => void;
-	tests: TestsState;
-	onTestsRun: () => void;
-	onTestsCancel: () => void;
-	onTestsLoadRuns: (testCase: string) => void;
-	onTestsLoadOutput: (testCase: string, run: string) => void;
-	onTestsLoadMedia: (testCase: string, run: string, file: string, convert?: boolean) => void;
-	onTestsLoadTrace: (testCase: string, run: string, file: string) => void;
-	onTestsLoadTraceFrame: (testCase: string, run: string, file: string, frame: string) => void;
-	onTestsOpenTraceViewer: (testCase: string, run: string, file: string) => void;
-	onTestsOpenTraceSource: (file: string, line: number, column?: number) => void;
-	/** The hierarchy row picked on a parent's board. */
-	onTestsSelectCase: (id: string) => void;
-	/** The history row picked on a test case's board; `undefined` follows the latest. */
-	onTestsSelectRun: (id: string | undefined) => void;
-	onOpenEvidence: (testCase: string, run: string, file?: string) => void;
+	/** The Tests tab, rendered by the app that holds its state. */
+	testsPane: ReactNode;
+	/** How many test cases the ticket has, once the tab has been read. */
+	testCount?: number;
 	onOpenTicket: (id: string) => void;
-	onOpenSettings: () => void;
-	onSetTestCaseService: (service: string | null) => void;
 	/** "Link ticket": the host asks for the relation and the ticket. */
 	onLinkTicket: () => void;
 	onUnlinkTicket: (relation: LinkRelation, targetId: string) => void;
@@ -130,22 +116,9 @@ export function TicketDetailPane({
 	onDesignDraftChange,
 	onDesignImage,
 	onDesignImageError,
-	tests,
-	onTestsRun,
-	onTestsCancel,
-	onTestsLoadRuns,
-	onTestsLoadOutput,
-	onTestsLoadMedia,
-	onTestsLoadTrace,
-	onTestsLoadTraceFrame,
-	onTestsOpenTraceViewer,
-	onTestsOpenTraceSource,
-	onTestsSelectCase,
-	onTestsSelectRun,
-	onOpenEvidence,
+	testsPane,
+	testCount,
 	onOpenTicket,
-	onOpenSettings,
-	onSetTestCaseService,
 	onLinkTicket,
 	onUnlinkTicket,
 	mode,
@@ -256,10 +229,10 @@ export function TicketDetailPane({
 					Tests
 					{/* The space is explicit: JSX drops the one a line break would leave,
 					    and History's badge sits one space off its label. */}
-					{tests.report && (
+					{testCount !== undefined && (
 						<>
 							{' '}
-							<span className="tab-count">{tests.report.testCases.length}</span>
+							<span className="tab-count">{testCount}</span>
 						</>
 					)}
 				</button>
@@ -428,25 +401,7 @@ export function TicketDetailPane({
 						onPageOpen={onPageOpen}
 					/>
 				) : (
-					<TestsPane
-						ticket={ticket}
-						state={tests}
-						onRun={onTestsRun}
-						onCancel={onTestsCancel}
-						onLoadRuns={onTestsLoadRuns}
-						onLoadOutput={onTestsLoadOutput}
-						onLoadMedia={onTestsLoadMedia}
-						onLoadTrace={onTestsLoadTrace}
-						onLoadTraceFrame={onTestsLoadTraceFrame}
-						onOpenTraceViewer={onTestsOpenTraceViewer}
-						onOpenTraceSource={onTestsOpenTraceSource}
-						onSelectTestCase={onTestsSelectCase}
-						onSelectRun={onTestsSelectRun}
-						onOpenEvidence={onOpenEvidence}
-						onOpenTicket={onOpenTicket}
-						onOpenSettings={onOpenSettings}
-						onSetService={onSetTestCaseService}
-					/>
+					testsPane
 				)}
 			</div>
 		</article>

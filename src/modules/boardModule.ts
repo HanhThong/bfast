@@ -175,8 +175,8 @@ export function activateBoard(core: CoreServices, deps: BoardModuleDeps): Featur
 
 			// The programmatic route — a create, a worktree marker, a board's link,
 			// MCP — opens pinned; a click in the tree goes through `vscode.open`.
-			vscode.commands.registerCommand('bfast.openTicket', (id: string) =>
-				BfastPanel.open(board, id)
+			vscode.commands.registerCommand('bfast.openTicket', (id: string, tab?: 'tests') =>
+				BfastPanel.open(board, id, tab)
 			),
 
 			...registerGenerateChildrenCommands((parentId, childType) => {

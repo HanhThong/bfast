@@ -7,6 +7,7 @@
 import type * as vscode from 'vscode';
 import type { WritableTicketStore } from '../data/ticketStore';
 import type { ScanSettings } from '../settings/scanSettings';
+import type { ScanCoverageAccess } from './scanCoverage';
 import type { ScanProvider } from './scanProvider';
 import type { ScanRunDeps } from './scanRunner';
 import type { ScanServerStore } from './scanServerStore';
@@ -21,6 +22,8 @@ export interface ScanServices {
 	workspaceName: () => string | undefined;
 	/** The ticket's environment worktree; see `ScanRunDeps.resolveDirectory`. */
 	resolveDirectory?: (ticketId: string) => Promise<string | undefined>;
+	/** The project's test coverage; see `ScanRunDeps.coverage`. */
+	coverage?: ScanCoverageAccess;
 	/** The "BFAST Code Quality" channel, created in `activate()`. */
 	output: vscode.OutputChannel;
 	/** Repaints the Code Quality section. */
@@ -50,6 +53,7 @@ export function scanRunDeps(services: ScanServices): ScanRunDeps {
 		settings: services.settings,
 		workspaceRoot: services.workspaceRoot,
 		workspaceName: services.workspaceName,
-		...(services.resolveDirectory ? { resolveDirectory: services.resolveDirectory } : {})
+		...(services.resolveDirectory ? { resolveDirectory: services.resolveDirectory } : {}),
+		...(services.coverage ? { coverage: services.coverage } : {})
 	};
 }

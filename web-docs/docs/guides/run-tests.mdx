@@ -8,10 +8,13 @@ title: Run tests
 filed with its output and evidence — a screenshot, a video, a Playwright trace — and the
 verdict moves the test case's status.
 
+A repository with several services can also run each service's whole unit or e2e suite, with every
+test in it listed and [its coverage](#see-the-coverage). See [Services](#services).
+
 BFAST does not know your test framework. You give it one shell line with a placeholder for the
 test case id.
 
-![The Tests tab of a story after a run: two test cases passed, one failed, with the log above](/img/screens/tests-tab.png)
+![The Tests tab of a story after a run: one of two test cases failed, its run history, video and trace on the right](/img/screens/tests-tab.png)
 
 ## Step by step: your first run
 
@@ -62,39 +65,45 @@ also match `TC-1.2.1.10`.
 Right-click the story in **Tickets** → **Run Tests**. Every test case beneath it runs, one
 after another. A notification counts them and has **Cancel**:
 
-![The notification "BFAST: running tests for ST-1.2…: 1/3" with a Cancel button](/img/screens/tests-running.png)
+![The notification "BFAST: running tests for ST-1.2…: 2/5" with a Cancel button, over the story's Tests tab](/img/screens/tests-running.png)
 
-You can start the same run from a board: open the ticket, select the **Tests** tab and click
-**Run tests**.
+You can also start it from a board: open the ticket, select the **Tests** tab and click **Run 3** —
+the button says how many test cases it runs.
 
 ### 4. Watch it on the board
 
 Open the story's board and select **Tests**. While the batch runs, the tab shows a red
-**Stop** button, a live count and the **Log**, every line prefixed with its test case's id.
-Each test case's row turns green or red as it finishes.
+**Stop** button and a live count. Each test case says **waiting**, then **running**, then how long it
+took, with its mark green or red. The one that is running is picked for you, and its output appears on
+the right as it comes.
 
-![The Tests tab mid-run: Stop, "Running · 1 of 3 done", the log, and the remaining test cases still running](/img/screens/tests-tab-running.png)
+![The Tests tab mid-run: "Running · 1 of 2 done", Stop, one test case failed and the next one running](/img/screens/tests-tab-running.png)
+
+This project also has [services](#services), so the story's test cases are split over tabs: two run in
+**Project** and one in **API**. Without services there are no tabs, and all three are in one list.
 
 ### 5. Read the results
 
-When the batch ends, **Run tests** comes back and the summary line says how it went:
-`3 test cases · 2 passed · 1 failed · last run …` — and, when there is one,
-`· 1 criterion without a test case`.
+When the batch ends, the head of the list says how it went, `1 of 2 failed`, and when.
 
-- The **left column** is the hierarchy under the ticket. Each criterion says how many of its
-  test cases pass, and a criterion with no test case is flagged **No test case yet**.
-- The **right column** is the selected test case's latest run: its status pill, the outcome,
-  the time, duration, exit code and who ran it, the exact command, the evidence, and the
-  output.
+- On the **left** are the test cases, under their stories and criteria. A criterion with none says
+  **no test case yet**. Click the arrow to close a branch, or point at it and click **Open** for that
+  ticket's own board.
+- On the **right** is the picked test case: how it stands, its **run history**, and the picked run with
+  its evidence, the exact command and the output. Click an earlier run to see that one. **Run** runs this
+  test case alone.
 
-Click the failed test case to see why it failed:
+The first test case that failed is picked already. Click **Open test case** to see why it failed:
 
-![A failed run of TC-1.2.1.1: Blocked, exit 1, the command, the video evidence, and the output with the failing assertion](/img/screens/tests-failed-run.png)
+![The board of TC-1.2.1.1 after a failed run: the steps, the failed one picked, its error and the page at that moment](/img/screens/tests-failed-run.png)
 
-- The evidence is shown inline — an image, or a video with its player — with **Open in editor**,
-  and a Playwright trace has **Show trace**.
-- **Output** is open because the run failed; **Open full log** opens the whole `output.log`.
-- **Reveal folder** opens the run's folder.
+A test case's own board goes one level further. When the run kept a Playwright trace, its **steps** are
+listed, and the one that failed is picked: the error, a link to the line in the test, and the page as it
+was. Click any other step to see the page it left. Click the test case itself for the video, the files
+and the output.
+
+- **Open full log** opens the whole `output.log`, and **Reveal folder** the run's folder.
+- **All tests of ST-2** goes back to the story.
 
 ### 6. Check the statuses
 
@@ -117,11 +126,11 @@ Output**, then pick **BFAST Tests**). An error message's **Show Log** opens it t
 Two places start a run:
 
 - right-click any ticket in the tree → **Run Tests**,
-- **Run tests** on a board's **Tests** tab.
+- **Run 3** on a board's **Tests** tab, or **Run** beside one test case.
 
-Either runs every test case in that ticket's subtree — one test case, a criterion's, all of a
+The first runs every test case in that ticket's subtree — one test case, a criterion's, all of a
 story's, or a whole epic's, including the test cases that sit directly under a story or an
-epic. Progress shows in a notification, in the **BFAST Tests** output
+epic. On a board, the button runs the ones of the tab it is on. Progress shows in a notification, in the **BFAST Tests** output
 channel and on every open board the batch reaches. **Stop** (or **Cancel** on the
 notification) cancels the batch, including browsers the test runner started.
 
@@ -195,14 +204,21 @@ folder. A file left over from an earlier run is ignored.
 
 ## The Tests tab
 
-Every board has a **Tests** tab; its label counts the test cases beneath the ticket.
+Every board has a **Tests** tab; its label counts the test cases beneath the ticket. With
+[services](#services) in the settings it has a row of tabs of its own, the same on every board:
 
-**On a test case**, the left column is its run history, newest first. The right column is the
-selected run: the command, then the evidence.
+| Tab | What is in it |
+|---|---|
+| **Project** | The test cases that run with the project's test command |
+| one per service | **Unit** — the service's unit suite. **E2E** — this ticket's test cases that run in the service, or, with **Whole suite**, every e2e test it has |
 
-**On a criterion, story or epic**, the left column is the hierarchy beneath it. Every test
-case shows its latest verdict or **Not run yet**, and every parent says how many of its test
-cases pass. The right column is the selected test case's latest run.
+A tab shows how many tests failed there. In each, the left side lists the tests and the right side shows
+the picked one, with its run history.
+
+**On an epic, a story or a criterion**, the test cases are listed under their stories and criteria.
+
+**On a test case**, its steps are listed, when the run kept a Playwright trace. A test case runs in one
+place: the other tabs say where, with a button to [run it there instead](#assign-a-test-case-to-a-service).
 
 Evidence is shown in place:
 
@@ -210,13 +226,13 @@ Evidence is shown in place:
 |---|---|
 | Video | A player, inline — converted to VP8 with `ffmpeg` first when the editor cannot decode it ([troubleshooting](../reference/troubleshooting.mdx#the-video-does-not-play)) |
 | Image | Inline, with **Open in editor** |
-| `output.log` | A collapsible **Output** block, open when the run failed, with **Open full log** |
-| Playwright trace (`.zip`) | A row with **Show**, **Open in Playwright Trace Viewer** and **Reveal** |
+| `output.log` | The last part of it, under the command, with **Open full log** |
+| Playwright trace (`.zip`) | A row with **Show trace**, **Open in Playwright Trace Viewer** and **Reveal**. On the test case's own board, also as its steps |
 | Anything else | A row with **Open** and **Reveal** |
 
 ### The inline trace viewer
 
-**Show** opens BFAST's own viewer for a Playwright trace:
+**Show trace** opens BFAST's own viewer for a Playwright trace:
 
 - a **filmstrip** of screenshots across the top,
 - the **actions** down the left, nested by step, failed ones in red,
@@ -249,6 +265,7 @@ not add quotes:
 | `tests.concurrency` | Tests at once | 1 | Test commands at once, across the whole window (1–8) |
 | `tests.idleTimeout` | Idle timeout | 300 | Seconds of silence before a run is stopped (30–3600) |
 | `tests.coverage` | Project e2e coverage | — | lcov file the test command writes, relative to the working directory |
+| `tests.coverageProperty` | Coverage property for SonarQube | `sonar.javascript.lcov.reportPaths` | The name a scan sends the merged coverage under |
 | `tests.services` | Services | — | The repository's services — see [Services](#services) |
 
 Concurrency defaults to 1 on purpose: parallel tests that share a database corrupt each other.
@@ -257,7 +274,7 @@ Raise it only when your tests are isolated.
 ## Services
 
 A repository often holds several services — `services/orders`, `services/billing`, `web/` —
-each with its own end-to-end tests that need part of the stack running. Declare them once, then
+each with its own unit tests, and end-to-end tests that need part of the stack running. Declare them once, then
 assign test cases to them.
 
 ### Declare a service
@@ -265,17 +282,22 @@ assign test cases to them.
 1. Open the settings (gear icon) → **Tests** tab → **Services** → **Add service…**.
 2. Click **Browse…** and pick the service's folder. BFAST proposes an **Id** and a **Name**
    from the folder; change them if you like. The id is lower-case letters, digits and dashes.
-3. Optionally open **Unit tests** and fill in the command and the lcov file it writes.
+   It names a folder, so the few names Windows reserves, such as `aux` and `con`, are refused.
+3. Optionally open **Unit tests** and fill in the command, the lcov file it writes, and the
+   [test report](#list-every-test) that lists its tests.
 4. Open **E2E tests** and fill in:
    - **Suite command** — runs the service's whole e2e suite;
    - **Test case command** — runs **one** test case, with `{{id}}`, `{{key}}` and `{{folder}}`
      substituted exactly as in the test command;
    - **Coverage** — the lcov file the suite writes, relative to the service folder;
+   - **Test report** — the [JUnit XML file](#list-every-test) it writes, relative to the same folder;
    - **Compose services** — tick the services from your compose file that must be up first.
      BFAST reads the list with `docker compose config --services` over the compose files on the
      **Environments** tab. Without docker it becomes a text field: type the names, comma
      separated.
 5. **Save**.
+
+![Settings → Tests → Services: the app-service service, with its unit and e2e commands, coverage files and test reports filled in](/img/screens/tests-service-settings.png)
 
 ```json title=".vscode/bfast.json"
 {
@@ -287,11 +309,16 @@ assign test cases to them.
         "id": "orders",
         "name": "Orders",
         "folder": "services/orders",
-        "unit": { "command": "npm test -- --coverage", "coverage": "coverage/lcov.info" },
+        "unit": {
+          "command": "npm test -- --coverage",
+          "coverage": "coverage/lcov.info",
+          "report": "test-results/unit.xml"
+        },
         "e2e": {
           "command": "npm run e2e",
           "testCommand": "npm run e2e -- --grep {{id}}",
           "coverage": "coverage/e2e/lcov.info",
+          "report": "test-results/e2e.xml",
           "compose": ["orders", "postgres"]
         }
       }
@@ -304,7 +331,8 @@ assign test cases to them.
 
 - Right-click a test case → **Set Service…** → pick the service, or **None** to run it with the
   project test command again.
-- Or open the test case's board → **Tests** tab → the **Service** picker beside **Run tests**.
+- Or open the test case's board → **Tests** tab → the service's tab, and click **Run it in Orders
+  instead**. The **Project** tab has the same button to move it back. Earlier runs stay in its history.
 
 The ticket's `metadata.yaml` gets `service: orders` and its history a `changed — service` entry.
 
@@ -331,6 +359,87 @@ the stack without hard-coding ports.
 You only need a project test command if some test cases have no service. A tracker whose test
 cases all run as services can leave it empty.
 
+### Run a service's whole suite
+
+A service's **unit** command and its e2e **suite command** run on their own, with no test case
+and no ticket:
+
+- open the board of an epic, a story or a criterion → **Tests** tab → the service's tab, and click
+  **Run all** beside **Unit**, or beside **E2E** with **Whole suite** on; or
+- run **BFAST: Run Service Tests…** from the Command Palette and pick the suite.
+
+![The API tab of a story: the unit suite's 115 tests by folder, the run history, the coverage and the output](/img/screens/tests-services.png)
+
+The head shows where the suite has got to, then its result and when it ran. While it runs, the output is
+in the **BFAST Tests** channel (**Output** panel), and **Stop** ends it at any moment.
+
+- Before an e2e suite, BFAST brings the ticked compose services up in the Master environment. With
+  no Master environment it says so at once and offers to create one.
+- A suite runs in the service's folder and changes no ticket: no status, no history.
+- Suites and test cases share **Tests at once**. With the default of 1, a suite waits for the test
+  that is running, and a long e2e suite holds back the others until it ends.
+- A command that keeps watching for changes never ends: BFAST stops it after the **Idle timeout**
+  and records a timeout. Use the one-shot form, such as `vitest run`.
+
+Each run is filed under `.bfast/test-results/services/<id>/unit/` or `…/e2e/`.
+
+### List every test
+
+BFAST sees that a suite passed or failed. To list the tests inside it, have the command also write a
+**JUnit XML** report, and put its path in the suite's **Test report** field, relative to the service's
+folder:
+
+| Tool | How to write it |
+|---|---|
+| Vitest | `reporters: ['default', ['junit', { outputFile: 'test-results/unit.xml' }]]` in its config, or `--reporter=default --reporter=junit --outputFile.junit=test-results/unit.xml` |
+| Playwright | `reporter: [['list'], ['junit', { outputFile: 'test-results/e2e.xml' }]]` in its config |
+| Jest | the `jest-junit` package: `--reporters=default --reporters=jest-junit`. It writes `junit.xml` |
+| pytest | `--junitxml=test-results/unit.xml` |
+| Go | `gotestsum --junitfile test-results/unit.xml` |
+
+Ignore the file in git. The [starter project](../getting-started/starter-project.mdx#how-the-tests-are-set-up) has
+this set up for three Vitest suites. From the next run on, the suite's tests are listed by folder and file:
+
+- **Failed** shows the ones that failed, and is on when there are any. **All** shows everything, and
+  **Find a test** searches names and files.
+- Click a failed test for its error and a link to the line. Its run history says in which runs it passed
+  and failed. A grey mark is a run that has no verdict on it: the test was skipped, or did not exist yet.
+- A test that runs in several browsers is listed once for each, with the Playwright project in its name:
+  *signs in [firefox]*. Other tests that share a name get a number: *adds (2)*.
+- pytest and Java reports name a class instead of a file. BFAST looks for its file in the service's folder,
+  and for Java and Kotlin under `src/test/java` and `src/test/kotlin`. Where there is none, and for Go,
+  whose reports name only the package, the test has no link.
+- **All 115 tests** shows the run as a whole: its output and its coverage.
+
+A suite with no report runs all the same, and shows its result, output and coverage. One report per
+suite is read: a tool that writes a file per class, such as Maven's Surefire, needs them merged first.
+
+### See the coverage
+
+Fill in a suite's **Coverage** field with the lcov file its command writes, relative to the
+service's folder. BFAST reads it after each run and shows the share of lines and branches covered, under
+**All tests** in the suite.
+
+Your test tool has to write lcov:
+
+| Tool | Setting |
+|---|---|
+| Vitest | `coverage: { reporter: ['text', 'lcov'] }` in its config, and `vitest run --coverage` |
+| Jest | `jest --coverage`; lcov is one of its default reporters |
+| nyc, c8 | `--reporter=lcov` |
+
+BFAST also merges everything into one report for the whole project: every service's unit and e2e suite,
+the test cases assigned to a service, and — with **Project e2e coverage** set — the test cases with no
+service. It is `.bfast/test-results/coverage/lcov.info`, which any lcov viewer extension can open. Git
+ignores that folder: BFAST rebuilds it.
+
+- Only reports on the **same code** are added up. After you edit a file, the report of a suite you
+  have not run since no longer counts for it. Run the suite again to count it.
+- A run whose tests fail often writes no coverage. The suite's earlier report then still counts.
+
+**Scan Workspace** hands the merged report to SonarQube — see
+[Code quality](./code-quality.mdx#test-coverage-in-a-scan).
+
 ### Set it up from an agent
 
 With the [MCP server](./mcp-server.mdx#changing-settings-over-mcp) on and its **settings**
@@ -349,9 +458,8 @@ Assigning a test case (`set_test_case_service`) belongs to the **Run tests** fun
 agent that may run tests may also choose which service runs them.
 
 :::note[Coming next]
-Running a service's whole unit or e2e suite from the board, and merging every coverage file into
-one project figure (also sent to SonarQube), are not available yet. The coverage fields can
-already be filled in.
+Running a service's suites and reading the coverage figures over the MCP server are not available
+yet.
 :::
 
 ## A complete example

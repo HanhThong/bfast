@@ -108,7 +108,7 @@ activity bar icon (media/bfast.svg) → view container "bfast" → view "bfast.s
     │                                                       rename / reveal / run tests / implement /
     │                                                       commit ticket / delete
     ├─ right-click any ticket → bfast.runTests ──┐
-    │    a board's Tests tab → [Run tests] ───────┴─ testBatches.start() → runTests() runs tests.command
+    │    a board's Tests tab → [Run 5] ───────────┴─ testBatches.start() → runTests() runs tests.command
     │         once per descendant test case (docs/tests/ is the spec) → each run filed in
     │         <tests.resultsFolder>/<TC id>/<runId>/ (TestResultsStore, outside the tracker),
     │         a status change only when the verdict moved it, log in "BFAST Tests",
@@ -637,7 +637,8 @@ skill — and is the single address for "what actually gets sent".
   trace and evidence messages keyed by the board's
   ticket id (the `requestId` idiom), `testsProgress` by the batch's root, the report tiered so
   an epic's first paint carries only each test case's latest run, and `testsProgress` wrapping the
-  runner's own event union rather than re-stating it. The board's **design** tabs send `designOpen` /
+  runner's own event union rather than re-stating it. Its service tabs have the `services*` messages
+  ([services.ts](src/shared/protocol/services.ts)), keyed by the service and the suite too. The board's **design** tabs send `designOpen` /
   `designSave` / `designCreate` / `designRename` / `designDelete` and get `designDocument` /
   `designSaved` / `designError` / `aiSession`, keyed by the board's ticket id the same way — and
   deliberately **no**
@@ -645,7 +646,7 @@ skill — and is the single address for "what actually gets sent".
   `ticketSaved` beside `assetBase`, so the tab bar is right on the board's first paint and a create in
   another window repaints this one for free. Both
   directions are a pair of unions **per webview document**, one module per concern under
-  [shared/protocol/](src/shared/protocol/index.ts) (the board's is the join of `ticket`, `ai`, `tests` and `design`);
+  [shared/protocol/](src/shared/protocol/index.ts) (the board's is the join of `ticket`, `ai`, `tests`, `services` and `design`);
   each document takes its own typed `channel<ToHost, FromHost>()` from [vscodeApi.ts](src/webview/vscodeApi.ts). They still share
   one `setState` store, which is why `BoardState` and `GenerateState` are separate types intersected into
   one `PanelState` rather than one grab-bag interface. `BoardState` also carries the board's `tab`, so a
@@ -655,9 +656,9 @@ skill — and is the single address for "what actually gets sent".
   silently reset the picker on the next tab switch. The
   report carries the board's subtree as `tree` — **structure only**: run data rides on the flat
   `testCases`, which a batch's `scope`, the panel's `reportedTestCases` and the `result` patch all
-  read, and a tree leaf is looked up there by id. Which row is selected (`selectedTestCase` /
-  `selectedRun`) is `TestsState` in the webview — not host state, and not `BoardState`, since a run
-  folder may not survive a `git pull` and the default (first test case / latest run) is what a
+  read, and a tree leaf is looked up there by id. What is picked, opened, filtered and typed is
+  `TestsView` in the webview — not host state, and not `BoardState`, since a run
+  folder may not survive a `git pull` and the default (what failed first / latest run) is what a
   reload wants. A batch's `scope` is still the runner's flat list, not the tree.
 - **Editing on the board:** `saveDescription` carries the `updatedAt` the webview last saw, and the store
   refuses the write when it no longer matches disk — otherwise a save would silently discard an edit made
@@ -1453,7 +1454,7 @@ skill — and is the single address for "what actually gets sent".
   bundled by the settings webview): a folder, an optional unit suite, an optional e2e suite with
   `testCommand` and the `compose` services it needs. A test case's `metadata.yaml` may carry
   `service:` (`FileTicketStore.setService`, sidebar **Set Service…** /
-  `bfast.setTestCaseService`, the board's picker → `testsSetService`); `runTests` routes it to
+  `bfast.setTestCaseService`, the board's **Run it in … instead** → `testsSetService`); `runTests` routes it to
   that service's `testCommand` in the service's folder — never silently to `tests.command` —
   after `composeUp` brought the compose services up once per batch in the **master**
   environment ([masterStack.ts](src/environments/masterStack.ts), `composeUpServicesArgs`:
@@ -1461,7 +1462,45 @@ skill — and is the single address for "what actually gets sent".
   `testsConfigured` (a project command or one service `testCommand`) is the gate. Stop reaches a
   bring-up through `stackCancel` inside `stop`, never a second `onCancel` registration — a caller
   keeps only the last cancel it was handed.
-  docs/tests/services.md is the spec; suite runs, merged coverage and Sonar are still to come.
+  The bring-up goes through the master's **own queue** (`EnvironmentStore.runExclusive`, whose
+  outcome is the caller's, so a failed one never marks the master `error`), and `composeUp` hands its
+  cancel over before its first `await`. `acquire` on the limiter takes an `AbortSignal` for the same
+  reason: a stopped batch must not wait for somebody else's long run to free a slot.
+  **A service's whole suite** ([serviceSuites.ts](src/testing/serviceSuites.ts), `vscode`-free) is
+  started from a service's tab on any board but a test case's, or **Run Service Tests…** (`bfast.runServiceTests`,
+  [suiteCommands.ts](src/testing/suiteCommands.ts)). Deliberately not a `testBatches` batch — a batch's
+  root is a ticket, a suite changes none and is never handed a ticket store — but it shares the slots,
+  [commandRun.ts](src/testing/commandRun.ts) and [serviceStack.ts](src/testing/serviceStack.ts). Runs
+  are filed under `<resultsFolder>/services/<id>/<unit|e2e>/`; what files nothing (stopped, never
+  started) is a `SuiteNotice` in memory until the next start. The board half is
+  [servicesController.ts](src/board/servicesController.ts) (output chunks never cross the bridge) over
+  the pure [servicesPanel.ts](src/shared/servicesPanel.ts). An id names a folder, so the names Windows
+  reserves are refused on save and kept on read.
+  **The tests of a suite** come from the JUnit XML file `unit.report` / `e2e.report` names:
+  [junitReport.ts](src/testing/junitReport.ts) (hand-rolled, forgiving) → `tests.json` in the run folder,
+  and the counts plus the first 50 failing tests in `run.json`, which is what gives one test a history
+  without reading a list. [suiteTests.ts](src/shared/suiteTests.ts) draws the tree.
+  **The Tests tab is one tab per place** — Project, then each service — and the same box in all of them:
+  [testsView.ts](src/shared/testsView.ts) is the pure half (tabs, trees, standings, what is picked first),
+  [testsPane.tsx](src/webview/components/testsPane.tsx) the test cases,
+  [suitePane.tsx](src/webview/components/suitePane.tsx) the suites and
+  [testsParts.tsx](src/webview/components/testsParts.tsx) the pieces both are made of, so the two cannot
+  come to look different; [testRuns.tsx](src/webview/components/testRuns.tsx) only draws a run's files.
+  A batch takes a `TestScope`, so one tab's test cases run alone; a test case's board adds the steps of
+  its trace (`testSteps`, `stepFrame`).
+  **Coverage**: a run's lcov file is filed **rewritten** — workspace-relative paths, and a hash of
+  each source file in `coverage.json` ([coverageFile.ts](src/testing/coverageFile.ts)) — because two
+  services both report `src/main.ts` and a line number means nothing without its source.
+  [coverageStore.ts](src/testing/coverageStore.ts) merges each source's latest report **that has one**
+  into `<resultsFolder>/coverage/`, and per file only reports on the **same hash** as the newest
+  ([coverageMerge.ts](src/shared/coverageMerge.ts)): hits from before an edit belong to lines that
+  moved. Totals are always counted from `DA`/`BRDA`, never read from `LF`/`LH`. It looks lazily:
+  `invalidate()` marks it old, a run's end or the next scan pays, and the same run ids read
+  no report. A scan of the **workspace** (never a ticket's) gets a copy cut to the analysed folder,
+  minus files changed since, through `ScanRequest.coverage` and the optional
+  `ScanProvider.coverageSource?` ([scanCoverage.ts](src/scan/scanCoverage.ts)), as a default that a
+  project's own `sonar-project.properties` or `scan.properties` overrides.
+  docs/tests/services.md is the spec; the MCP tools are still to come.
 - **Code Quality** — the sidebar's third section (`bfast.scan`): SonarQube, either **deployed by
   BFAST** (`scan.mode: auto` — one compose stack per workspace under
   `bfast-sonar-<workspace-slug>`, with its admin password and tokens **provisioned automatically**)
@@ -1487,7 +1526,8 @@ skill — and is the single address for "what actually gets sent".
     (`viewItem =~ /^environment:(stopped|running|error|unknown)/` — the worktree is there whether
     the stack runs or not, and a scan reads source, not containers), never on a ticket: a ticket
     owns no folder, an environment owns the worktree of the branch the work is on. `resolveDirectory` in [extension.ts](src/extension.ts)
-    is the **one** line coupling Scan to Environments and there is deliberately **no fallback** to
+    is the **one** line coupling Scan to Environments (`coverage` beside it is the one coupling it to
+    Run Tests) and there is deliberately **no fallback** to
     the workspace under a ticket's name — `resolveScope` in `scanRunner.ts` yields an empty
     directory and an `unreachable` outcome instead, and the tab disables Scan and says why. Scan
     Workspace (title bar, `scan.cwd`) is the whole-repo gesture. A scan **does not fan out**: a

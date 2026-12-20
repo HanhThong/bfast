@@ -19,7 +19,7 @@ Boards come back after a window reload, on the tab you left.
 | The tree | Click a ticket for a preview tab (italic title), double-click to pin it |
 | The Tickets title bar | **Open Board** returns to the board you last used |
 | A new ticket | Its board opens by itself, pinned |
-| A Tests tab | Click a test case's key to open that test case's board |
+| A Tests tab | **Open test case** opens the picked test case's board, on its own Tests tab |
 
 ![A pinned board (EP-3) beside a preview board (ST-3.1, italic)](/img/screens/board-preview-vs-pinned.png)
 
@@ -44,7 +44,7 @@ From top to bottom:
 |---|---|---|
 | **Description** | The ticket's markdown description, then its **Linked tickets** — see [Link tickets](./tickets.mdx#link-tickets) | every ticket |
 | **History** *n* | Every change made to the ticket; *n* is the number of entries | every ticket |
-| **Tests** | Test runs, videos and traces — see [Run tests](./run-tests.mdx) | every ticket |
+| **Tests** | Test runs, videos and traces — see [Run tests](./run-tests.mdx). With [services](./run-tests.mdx#services), a tab for the project and one per service, with its unit and e2e suite | every ticket |
 | One per **design document** | An ERD, sequence diagram or other design — see [Design documents](./design-documents.mdx) | epics and stories |
 
 To change the status, use **Set Status…** on the ticket in the tree; to change the title, use
@@ -100,6 +100,9 @@ Standard markdown, with a single newline shown as a line break.
 - HTML is shown as characters, not rendered. `<u>` is the one exception.
 - Links are limited to safe schemes.
 - Remote images are named, not fetched, so opening a ticket never contacts another server.
+
+For example, this text in a description is drawn as a sequence diagram. The backticks are part of
+what you type:
 
 ````md
 ```mermaid

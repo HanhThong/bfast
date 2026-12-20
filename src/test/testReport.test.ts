@@ -1,22 +1,17 @@
 import * as assert from 'assert';
 import type { TestRunRecord } from '../data/types';
 import {
-	aggregateSentence,
-	caseAggregate,
-	defaultTestCase,
 	evidenceCaption,
 	evidenceKind,
 	formatBytes,
 	formatDuration,
-	isRed,
-	NEVER_RUN_LABEL,
 	runHistory,
+	settledLane,
 	sortEvidenceFiles,
 	summarySentence,
 	testRunComment,
-	type TestReport,
-	type TestReportCase,
-	type TestReportNode,
+	type TestCaseResult,
+	type TestLane,
 	type TestRunSummary
 } from '../testing/testReport';
 
@@ -82,6 +77,22 @@ suite('Test report', () => {
 		);
 	});
 
+	test('a lane keeps its verdict, why, and whether a run was kept to show it by', () => {
+		const ticket = { id: 'TC-1' } as TestCaseResult['ticket'];
+		const run = { id: 'r' } as TestCaseResult['run'];
+		const going: TestLane = { status: 'running', line: 'x', startedAt: 'then' };
+		assert.deepStrictEqual(settledLane(going, { ticket, outcome: 'failed', run }), { ...going, status: 'failed' });
+		assert.deepStrictEqual(settledLane(going, { ticket, outcome: 'timeout', message: 'disk full' }), {
+			...going,
+			status: 'timeout',
+			note: 'disk full',
+			unrecorded: true
+		});
+		// These never have one.
+		assert.deepStrictEqual(settledLane(undefined, { ticket, outcome: 'skipped' }), { status: 'skipped' });
+		assert.deepStrictEqual(settledLane(undefined, { ticket, outcome: 'error' }), { status: 'error' });
+	});
+
 	test('files sort videos first, the plain name before its second tab, numbers as numbers', () => {
 		const sorted = sortEvidenceFiles([
 			{ name: 'TC-1.zip' },
@@ -116,60 +127,6 @@ suite('Test report', () => {
 		assert.strictEqual(formatDuration('2026-09-05T10:22:33.000Z', '2026-09-05T10:23:45.000Z'), '1m 12s');
 		assert.strictEqual(formatDuration('2026-09-05T10:22:33.000Z', '2026-09-05T10:22:33.400Z'), '0.4s');
 		assert.strictEqual(formatDuration(undefined, '2026-09-05T10:22:33.400Z'), undefined);
-	});
-
-	// The two-column tab: the hierarchy's counts, the default selection, the history.
-
-	test('a hierarchy row counts the test cases below it by their latest run', () => {
-		const node = (
-			id: string,
-			type: TestReportNode['type'],
-			children: TestReportNode[] = []
-		): TestReportNode => ({ id, key: id, title: id, type, status: 'todo', children });
-		const tree = node('ST-1', 'story', [
-			node('AC-1', 'ac', [node('TC-1', 'testcase'), node('TC-2', 'testcase')]),
-			node('AC-2', 'ac'),
-			node('TC-3', 'testcase'),
-			node('TC-4', 'testcase'),
-			node('TC-5', 'testcase')
-		]);
-		const testCase = (id: string, latest?: TestRunRecord): TestReportCase => ({
-			id,
-			key: id,
-			title: id,
-			status: 'todo',
-			runCount: latest ? 1 : 0,
-			...(latest ? { latest } : {})
-		});
-		const byId = new Map<string, TestReportCase>([
-			['TC-1', testCase('TC-1', run({ outcome: 'passed' }))],
-			['TC-2', testCase('TC-2', run({ outcome: 'failed' }))],
-			['TC-3', testCase('TC-3', run({ outcome: 'timeout' }))],
-			// A folder with no readable record is neither red nor green nor unrun.
-			['TC-4', testCase('TC-4', run({ outcome: 'unknown' }))],
-			['TC-5', testCase('TC-5')]
-		]);
-
-		assert.deepStrictEqual(caseAggregate(tree, byId), { total: 5, passed: 1, failed: 2, notRun: 1 });
-		assert.deepStrictEqual(caseAggregate(tree.children[0], byId), { total: 2, passed: 1, failed: 1, notRun: 0 });
-		assert.deepStrictEqual(caseAggregate(tree.children[1], byId), { total: 0, passed: 0, failed: 0, notRun: 0 });
-		assert.strictEqual(aggregateSentence(caseAggregate(tree, byId)), '1 of 5 passed · 2 failed · 1 not run yet');
-		assert.strictEqual(aggregateSentence(caseAggregate(tree.children[0], byId)), '1 of 2 passed · 1 failed');
-		assert.strictEqual(aggregateSentence(caseAggregate(tree.children[1], byId)), 'no test cases');
-		assert.strictEqual(NEVER_RUN_LABEL, 'Not run yet');
-		assert.ok(isRed(run({ outcome: 'failed' })) && isRed(run({ outcome: 'timeout' })));
-		assert.ok(!isRed(run({ outcome: 'passed' })) && !isRed(run({ outcome: 'unknown' })) && !isRed(undefined));
-	});
-
-	test('the default selection is the first test case in tree order, or none', () => {
-		const report = (ids: string[]): TestReport => ({
-			ticket: { id: 'EP-1', key: 'EP-1', title: 'Auth', type: 'epic' },
-			testCases: ids.map((id) => ({ id, key: id, title: id, status: 'todo', runCount: 0 })),
-			tree: [],
-			acsWithoutTestCase: 0
-		});
-		assert.strictEqual(defaultTestCase(report(['TC-1', 'TC-2'])), 'TC-1');
-		assert.strictEqual(defaultTestCase(report([])), undefined);
 	});
 
 	test('a history lists every run once, newest first, whichever list the latest came from', () => {

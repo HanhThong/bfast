@@ -102,6 +102,18 @@ export interface ScanTargetRef {
 }
 
 /**
+ * What a scan will be given of the project's test coverage, said on the setup
+ * screen before it runs. Absent when nothing has been measured.
+ */
+export type ScanCoveragePlan =
+	/** BFAST's merged report; `leftOut` files changed since they were measured. */
+	| { kind: 'report'; at: string; files: number; leftOut: number }
+	/** The project names its own reports, or the scanner is the user's own command. */
+	| { kind: 'named'; by: 'project-file' | 'settings' | 'command'; property: string }
+	/** A ticket's environment: the figures were measured on the workspace's code. */
+	| { kind: 'ticket' };
+
+/**
  * Which of the three places the project key was read from, in priority order:
  * the checkout's own properties file, the `scan.projectKey` setting, the
  * workspace folder's name.

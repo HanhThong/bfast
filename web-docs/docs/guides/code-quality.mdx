@@ -108,6 +108,26 @@ Click the **search** icon in the Code Quality title bar (**Scan Workspace**) to 
 workspace folder — or `scan.cwd` — with no ticket. The same tab opens, titled for the
 workspace; nothing is written to any history.
 
+## Test coverage in a scan
+
+When your [services' test suites](./run-tests.mdx#see-the-coverage) write coverage, **Scan
+Workspace** sends BFAST's merged report along, and SonarQube shows coverage per file. The scan tab
+says beforehand how many files it holds. There is nothing to configure for JavaScript and
+TypeScript.
+
+- **A file you changed since its tests ran is left out**, and SonarQube shows it as not covered.
+  The tab says how many there are: run the tests again, then scan.
+- **Your own reports win.** If `sonar-project.properties` or **Analysis properties** already sets
+  `sonar.javascript.lcov.reportPaths`, BFAST sends nothing.
+- **Another language** whose analyzer reads lcov: set **Coverage property for SonarQube** on the
+  **Tests** tab of the settings, for example to `sonar.rust.lcov.reportPaths`.
+- **A ticket's environment gets no coverage**: the figures were measured on the workspace's code,
+  not on that branch's.
+- **With your own scan command**, BFAST adds nothing to it. Add
+  `-Dsonar.javascript.lcov.reportPaths=.bfast/test-results/coverage/lcov.info` yourself.
+
+The first scan with coverage can change the quality gate, when the gate has a coverage condition.
+
 ## Option B: use an existing SonarQube
 
 1. Open **Settings → Scan** and set **Server** to *An existing server or SonarQube Cloud*.

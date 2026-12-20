@@ -391,7 +391,7 @@ function Filmstrip({
 }
 
 /** One screencast frame, asked for from the host as it mounts. */
-function FrameImage({
+export function FrameImage({
 	frame,
 	frames,
 	frameKey,
@@ -668,7 +668,7 @@ function Source({
 }
 
 /** `/ci/e2e/login.spec.ts` → `e2e/login.spec.ts`: the last two segments, enough to recognise a file. */
-function shortPath(file: string): string {
+export function shortPath(file: string): string {
 	const segments = file.split(/[\\/]+/).filter((segment) => segment.length > 0);
 	return segments.length <= 2 ? file : segments.slice(-2).join('/');
 }

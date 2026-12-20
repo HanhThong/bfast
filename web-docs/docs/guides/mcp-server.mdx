@@ -231,6 +231,8 @@ A service sent to `set_test_service` looks like this:
 }
 ```
 
+- **Suites are declared here, not run.** `unit.command` and `e2e.command` run from the board or the
+  Command Palette. No tool starts a suite or reads the coverage yet; `run_tests` runs test cases.
 - **The same checks as the Settings form.** A change that the form would refuse is refused,
   with the same message, and nothing is written. A value BFAST cannot use is never dropped
   silently: the whole change is refused instead.

@@ -196,7 +196,7 @@ Master Environment** buttons:
 |---|---|
 | `stopped` | The environment exists; the stack is not running |
 | `running` | Every service is up |
-| `creating`, `starting`, `stopping`, `restarting`, `deleting` | An operation is in flight. `restarting` means one of its containers is being restarted |
+| `creating`, `starting`, `stopping`, `restarting`, `deleting` | An operation is in flight. `restarting` means one of its containers is being restarted. The master environment also shows `starting` while a test run brings services up in it |
 | `error` | The last operation failed, or only part of the stack is running |
 | `unknown` | Docker cannot be queried |
 
@@ -265,6 +265,9 @@ To create it:
 - Its compose project is `bfast-master-<workspace-slug>`.
 - **Delete** removes the stack and its volumes and never touches your workspace folder.
 - There is at most one per workspace, shown as **Master**, first in the list.
+- A service's e2e tests run against it. BFAST starts the compose services they need and leaves
+  them running, so a suite works without **Start Environment**. Until those are up, **Start** and
+  **Stop** are not offered on the row. See [Services](./run-tests.mdx#services).
 
 `BFAST_TICKET_ID` is set but empty for the master environment. Key anything per-stack on
 `BFAST_PROJECT_NAME`.

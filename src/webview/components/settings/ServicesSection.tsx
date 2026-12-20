@@ -10,7 +10,12 @@
 // docker on this machine must not make the section unusable.
 
 import { useEffect, useState } from 'react';
-import type { ServiceE2e, ServiceSuite, TestService } from '../../../settings/testServices';
+import {
+	unknownSuitePlaceholders,
+	type ServiceE2e,
+	type ServiceSuite,
+	type TestService
+} from '../../../settings/testServices';
 import { postMessage } from './shared';
 import type { SettingsFormState } from './useSettingsForm';
 
@@ -37,7 +42,8 @@ export function ServicesSection({ form }: { form: SettingsFormState }) {
 				The services this repository holds. Each has a folder its commands run in, an optional unit
 				suite and an optional end-to-end suite. A test case ticket assigned to a service (right-click
 				it → <b>Set Service…</b>) runs with that service’s test case command instead of the test
-				command above.
+				command above. Run a whole suite from the service’s tab on a ticket’s <b>Tests</b> tab, or with{' '}
+				<b>BFAST: Run Service Tests…</b> in the Command Palette.
 			</p>
 			{services.map((service, index) => (
 				<ServiceCard key={index} form={form} service={service} index={index} />
@@ -155,11 +161,25 @@ function ServiceCard({
 						placeholder="coverage/lcov.info"
 						onChange={(event) => updateUnit({ coverage: event.target.value })}
 					/>
+					<label className="settings-label" htmlFor={`${id}-unit-report`}>
+						Test report
+					</label>
+					<input
+						id={`${id}-unit-report`}
+						className="settings-input"
+						type="text"
+						spellCheck={false}
+						value={service.unit?.report ?? ''}
+						placeholder="test-results/junit.xml"
+						onChange={(event) => updateUnit({ report: event.target.value })}
+					/>
 				</div>
 				<p className="settings-hint">
 					Runs the whole unit suite in the service’s folder. Coverage is an lcov file the command
-					writes, relative to that folder.
+					writes, and the test report a JUnit XML one, both relative to that folder. The report is
+					what lists each test on a ticket’s <b>Tests</b> tab.
 				</p>
+				<SuiteTokens command={service.unit?.command} />
 			</details>
 
 			<details className="settings-section" open={e2eOpen}>
@@ -201,6 +221,18 @@ function ServiceCard({
 						placeholder="coverage/e2e/lcov.info"
 						onChange={(event) => updateE2e({ coverage: event.target.value })}
 					/>
+					<label className="settings-label" htmlFor={`${id}-e2e-report`}>
+						Test report
+					</label>
+					<input
+						id={`${id}-e2e-report`}
+						className="settings-input"
+						type="text"
+						spellCheck={false}
+						value={service.e2e?.report ?? ''}
+						placeholder="test-results/e2e.xml"
+						onChange={(event) => updateE2e({ report: event.target.value })}
+					/>
 					<span className="settings-label">Compose services</span>
 					<ComposePicker
 						form={form}
@@ -211,9 +243,10 @@ function ServiceCard({
 				<p className="settings-hint">
 					The test case command runs one test case ticket assigned to this service, with{' '}
 					<code>{'{{id}}'}</code>, <code>{'{{key}}'}</code> and <code>{'{{folder}}'}</code>{' '}
-					substituted. Before it runs, the ticked compose services are brought up in the{' '}
-					<b>Master</b> environment and left running.
+					substituted. Before either command runs, the ticked compose services are brought up in
+					the <b>Master</b> environment and left running.
 				</p>
+				<SuiteTokens command={service.e2e?.command} />
 				{stray.length > 0 && (
 					<p className="settings-hint">
 						⚠ {stray.map((token) => `{{${token}}}`).join(', ')}{' '}
@@ -223,6 +256,17 @@ function ServiceCard({
 			</details>
 		</div>
 	);
+}
+
+/** A suite command takes no placeholder: it runs the whole suite, for no ticket. */
+function SuiteTokens({ command }: { command: string | undefined }) {
+	const tokens = unknownSuitePlaceholders(command ?? '');
+	return tokens.length > 0 ? (
+		<p className="settings-hint">
+			⚠ {tokens.map((token) => `{{${token}}}`).join(', ')} {tokens.length === 1 ? 'is' : 'are'} not
+			substituted in a suite command and will reach the shell as written.
+		</p>
+	) : null;
 }
 
 /**

@@ -249,6 +249,31 @@ suite('SonarQube compose and scanner commands', () => {
 		]);
 	});
 
+	test('coverage adds one read-only mount and one property, and its absence changes nothing', () => {
+		const property = 'sonar.javascript.lcov.reportPaths';
+		const coverage = { folder: '/home/scan/scanner-coverage', property };
+		const plain = scannerDockerArgs(scannerOptions());
+		const covered = scannerDockerArgs(scannerOptions({ coverage }));
+		assert.deepStrictEqual(
+			covered.filter((arg) => !plain.includes(arg)),
+			[
+				'/home/scan/scanner-coverage:/tmp/bfast-coverage:ro',
+				`-D${property}=/tmp/bfast-coverage/lcov.info`
+			]
+		);
+		assert.deepStrictEqual(plain.filter((arg) => !covered.includes(arg)), []);
+		assert.ok(!plain.some((arg) => /coverage/.test(arg)));
+
+		// A project that names its own reports keeps them: `-D` would beat its file,
+		// and a second `-D` of one key would fight the settings' own.
+		const named = scannerProperties(scannerOptions({ coverage, fileProperties: [property] }));
+		assert.ok(!named.some(([key]) => key === property));
+		const set = scannerProperties(
+			scannerOptions({ coverage, properties: [{ key: property, value: 'mine.info' }] })
+		);
+		assert.deepStrictEqual(set.filter(([key]) => key === property), [[property, 'mine.info']]);
+	});
+
 	test('a checkout with its own sonar-project.properties keeps its layout', () => {
 		// `-D` beats the file inside the scanner. ice-hrm's file lays out
 		// `sonar.sources` and `sonar.tests` itself; BFAST's `.` on top of it would

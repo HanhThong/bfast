@@ -29,7 +29,11 @@ export type TestsToHost =
 	| { type: 'testsReport'; id: string }
 	| { type: 'testsRuns'; id: string; testCase: string }
 	| { type: 'testsOutput'; id: string; testCase: string; run: string }
-	| { type: 'testsRun'; id: string }
+	/**
+	 * Run the board's test cases: those of one tab (`service`, `null` for the
+	 * project's), or the single one named.
+	 */
+	| { type: 'testsRun'; id: string; service: string | null; testCase?: string }
 	/** `root` is the batch the tab is following; absent while Run is still starting. */
 	| { type: 'testsCancel'; id: string; root?: string }
 	/**
@@ -90,7 +94,6 @@ export type HostToTests =
 			id: string;
 			report: TestReport;
 			evidenceBases: Record<string, string>;
-			configured: boolean;
 			/** `tests.evidence` is set, so the concurrency warning has something to warn about. */
 			evidenceConfigured: boolean;
 			/** `tests.evidenceCommand` is set; Open on a file the board cannot show runs it rather than revealing. */
@@ -98,7 +101,9 @@ export type HostToTests =
 			/** What "Open in Playwright Trace Viewer" will do: the command, the workspace's Playwright, or say neither is there. */
 			traceViewer: 'command' | 'playwright' | 'none';
 			concurrency: number;
-			/** `tests.services`, for a test case board's picker. */
+			/** `tests.command` as the settings have it, when there is one. */
+			command?: string;
+			/** `tests.services`: a tab each, beside the project's. */
 			services: TestServiceOption[];
 			running?: string;
 			batch?: TestBatchSnapshot;

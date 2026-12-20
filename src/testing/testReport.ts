@@ -65,12 +65,27 @@ export type TestBatchProgress =
 	| TestRunProgress
 	| { kind: 'done'; message: string; summary?: TestRunSummary };
 
+/**
+ * Which of a ticket's test cases a batch runs: those of one tab of the board —
+ * a service's, or with `null` the ones that run with the project's command.
+ * No scope is all of them.
+ */
+export interface TestScope {
+	service: string | null;
+}
+
+export function inScope(ticket: { service?: string }, scope: TestScope | undefined): boolean {
+	return scope === undefined || (ticket.service ?? null) === scope.service;
+}
+
 /** A test case on the Tests tab, with its latest run. */
 export interface TestReportCase {
 	id: string;
 	key: string;
 	title: string;
 	status: TicketStatus;
+	/** The service it runs in; absent for the project's command. */
+	service?: string;
 	warning?: string;
 	latest?: TestRunRecord;
 	/** How many run folders there are, so the tab can offer the earlier ones. */
@@ -104,8 +119,8 @@ export interface TestReport {
 	 * header, not a row. `[]` for a test case, which has no children.
 	 */
 	tree: TestReportNode[];
-	/** Criteria under the ticket with no test case, so an empty tab can say why. */
-	acsWithoutTestCase: number;
+	/** The board ticket's parents, nearest first. */
+	ancestors: { id: string; key: string; title: string; type: TicketType }[];
 }
 
 /**
@@ -123,6 +138,19 @@ export interface TestLane {
 	startedAt?: string;
 	/** A result's message, when it had one. */
 	note?: string;
+	/** It has a verdict and no run on disk to show it by: the results folder could not be written. */
+	unrecorded?: boolean;
+}
+
+/** A test case's lane once its result is in. */
+export function settledLane(lane: TestLane | undefined, result: TestCaseResult): TestLane {
+	const ran = result.outcome === 'passed' || result.outcome === 'failed' || result.outcome === 'timeout';
+	return {
+		...lane,
+		status: result.outcome,
+		...(result.message ? { note: result.message } : {}),
+		...(ran && result.run === undefined ? { unrecorded: true } : {})
+	};
 }
 
 /** One line of a batch's log, whole (the runner emits chunks; a surface joins them). */
@@ -329,66 +357,6 @@ export function isRed(run: TestRunRecord | undefined): boolean {
 	return run !== undefined && (run.outcome === 'failed' || run.outcome === 'timeout');
 }
 
-export interface CaseAggregate {
-	total: number;
-	passed: number;
-	failed: number;
-	notRun: number;
-}
-
-/**
- * The test cases under one hierarchy row, by their latest run — the count a
- * story's or a criterion's row carries. Reads `latest` off the flat list, so
- * it follows a batch as each `result` lands there.
- */
-export function caseAggregate(
-	node: TestReportNode,
-	byId: ReadonlyMap<string, TestReportCase>
-): CaseAggregate {
-	const aggregate: CaseAggregate = { total: 0, passed: 0, failed: 0, notRun: 0 };
-	const walk = (current: TestReportNode): void => {
-		if (current.type === 'testcase') {
-			aggregate.total++;
-			const latest = byId.get(current.id)?.latest;
-			if (!latest) {
-				aggregate.notRun++;
-			} else if (latest.outcome === 'passed') {
-				aggregate.passed++;
-			} else if (isRed(latest)) {
-				aggregate.failed++;
-			}
-		}
-		for (const child of current.children) {
-			walk(child);
-		}
-	};
-	walk(node);
-	return aggregate;
-}
-
-/** `2 of 3 passed · 1 not run yet`; `no test cases` for a row with none below it. */
-export function aggregateSentence(aggregate: CaseAggregate): string {
-	if (aggregate.total === 0) {
-		return 'no test cases';
-	}
-	const parts = [`${aggregate.passed} of ${aggregate.total} passed`];
-	if (aggregate.failed > 0) {
-		parts.push(`${aggregate.failed} failed`);
-	}
-	if (aggregate.notRun > 0) {
-		parts.push(`${aggregate.notRun} ${NEVER_RUN_LABEL.toLowerCase()}`);
-	}
-	return parts.join(' · ');
-}
-
-/**
- * The test case a parent's tab shows before anything is clicked: the first in
- * tree order. One address, so the rule can change without touching the view.
- */
-export function defaultTestCase(report: TestReport): string | undefined {
-	return report.testCases[0]?.id;
-}
-
 /**
  * A test case's history as its board lists it: the latest run the report
  * carried and the runs fetched for it, each once, newest first by the store's
@@ -412,12 +380,15 @@ export function runHistory(
 }
 
 /**
- * One service a test case may be assigned to, as the board's picker offers it.
- * `runnable` is false when the service has no e2e test case command — offered
- * anyway, and said, since a run would refuse it. docs/tests/services.md.
+ * One service a test case may run in, as a tab of the board. `command` is its
+ * e2e test case command, absent when it has none — the tab is there anyway, and
+ * says so, since a run would refuse it. docs/tests/services.md.
  */
 export interface TestServiceOption {
 	id: string;
 	label: string;
-	runnable: boolean;
+	folder: string;
+	command?: string;
+	/** Brought up in the Master environment first. */
+	compose: string[];
 }

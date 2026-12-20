@@ -693,7 +693,7 @@ const TOOLS: readonly McpTool[] = [
 		name: 'update_test_settings',
 		group: 'settings',
 		description:
-			'Change fields of the tests settings: command, cwd, resultsFolder, evidence, evidenceCommand, traceFrames, concurrency, idleTimeout, coverage, services. Only the fields sent change; null clears one. "services" replaces the whole list — set_test_service changes one. Commands take {{id}}, {{key}} and {{folder}}. Nothing is written when any of it is refused.',
+			'Change fields of the tests settings: command, cwd, resultsFolder, evidence, evidenceCommand, traceFrames, concurrency, idleTimeout, coverage, coverageProperty, services. Only the fields sent change; null clears one. "services" replaces the whole list — set_test_service changes one. Commands take {{id}}, {{key}} and {{folder}}. Nothing is written when any of it is refused.',
 		inputSchema: {
 			type: 'object',
 			properties: {
@@ -713,7 +713,7 @@ const TOOLS: readonly McpTool[] = [
 		name: 'set_test_service',
 		group: 'settings',
 		description:
-			'Add a service to the tests settings, or replace the one with the same id. A service is { id, name?, folder, unit?: { command?, coverage? }, e2e?: { command?, testCommand?, coverage?, compose?: string[] } }: id is lower-case letters, digits and hyphens; folder is relative to the workspace; e2e.testCommand runs one test case assigned to it ({{id}}, {{key}}, {{folder}}); e2e.compose names compose services brought up in the Master environment first.',
+			'Add a service to the tests settings, or replace the one with the same id. A service is { id, name?, folder, unit?: { command?, coverage?, report? }, e2e?: { command?, testCommand?, coverage?, report?, compose?: string[] } }: id is lower-case letters, digits and hyphens; folder is relative to the workspace; coverage (lcov) and report (JUnit XML) are files the suite writes, relative to folder; e2e.testCommand runs one test case assigned to it ({{id}}, {{key}}, {{folder}}); e2e.compose names compose services brought up in the Master environment first.',
 		inputSchema: {
 			type: 'object',
 			properties: {

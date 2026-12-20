@@ -68,6 +68,7 @@ suite('BFAST board', () => {
 			'bfast.generateAcceptanceCriteria',
 			'bfast.generateTestCases',
 			'bfast.runTests',
+			'bfast.runServiceTests',
 			'bfast.implement',
 			'bfast.commitTicket',
 			'bfast.createEnvironment',

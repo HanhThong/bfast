@@ -168,6 +168,8 @@ or delete them together.
 | `.bfast/agents/` | [Agent roles and skills](../guides/agents-and-skills.mdx) |
 | `.bfast/implement/` | [Implement templates and rendered prompts](../guides/implement.mdx) |
 | `.bfast/test-results/<TC id>/<run id>/` | [Test runs](../guides/run-tests.mdx): `run.json`, `output.log`, evidence |
+| `.bfast/test-results/services/<service id>/<unit or e2e>/<run id>/` | Runs of a [service's whole suite](../guides/run-tests.mdx#run-a-services-whole-suite). `coverage.lcov` and `coverage.json` are there when it wrote coverage, as for a test case, and `tests.json` when it wrote a [test report](../guides/run-tests.mdx#list-every-test) |
+| `.bfast/test-results/coverage/` | The project's [merged coverage](../guides/run-tests.mdx#see-the-coverage): `lcov.info`, `summary.json`. Ignored by git on its own |
 | `.bfast/ui-drafts/<ticket>/<design>/` | [UI design](../guides/ui-design.mdx) drafts waiting for approval, and screenshots. Ignored by git on its own |
 | `<worktrees folder>/<workspace-slug>/` | [Environment](../guides/environments.mdx) worktrees, outside the repository |
 

@@ -15,6 +15,7 @@ import type { ScanServerStatus } from '../../scan/scanProvider';
 import {
 	gateLabel,
 	severityRank,
+	type ScanCoveragePlan,
 	type ScanIssue,
 	type ScanOutcome,
 	type ScanPhase,
@@ -37,6 +38,7 @@ interface Context {
 	serverUrl?: string;
 	available: boolean;
 	unavailable?: string;
+	coverage?: ScanCoveragePlan;
 }
 
 const PHASE_LABEL: Record<ScanPhase, string> = {
@@ -101,7 +103,8 @@ export function ScanApp() {
 						serverStatus: message.serverStatus,
 						...(message.serverUrl ? { serverUrl: message.serverUrl } : {}),
 						available: message.available,
-						...(message.unavailable ? { unavailable: message.unavailable } : {})
+						...(message.unavailable ? { unavailable: message.unavailable } : {}),
+						...(message.coverage ? { coverage: message.coverage } : {})
 					});
 					// So a reloaded tab comes back to the right target. A run is never
 					// restored — see the panel's `revive`.
@@ -202,6 +205,9 @@ export function ScanApp() {
 								</>
 							) : null}
 						</p>
+						{context.coverage && (
+							<p className="settings-hint">{coverageSentence(context.coverage)}</p>
+						)}
 						{!context.available && (
 							<p className="settings-error">{context.unavailable ?? 'Scanning is not available.'}</p>
 						)}
@@ -394,4 +400,35 @@ function Issue({ issue }: { issue: ScanIssue }) {
 			</div>
 		</li>
 	);
+}
+
+/** What the analysis will be told of the tests, or why it is told nothing. */
+function coverageSentence(plan: ScanCoveragePlan): string {
+	switch (plan.kind) {
+		case 'report': {
+			const files = `${plan.files} ${plan.files === 1 ? 'file' : 'files'}`;
+			const at = new Date(plan.at);
+			const when = Number.isNaN(at.getTime()) ? '' : `, measured up to ${at.toLocaleString()}`;
+			const leftOut =
+				plan.leftOut > 0
+					? ` ${plan.leftOut} changed since and ${plan.leftOut === 1 ? 'is' : 'are'} left out — SonarQube shows ${
+							plan.leftOut === 1 ? 'it' : 'them'
+						} as not covered until the tests run again.`
+					: '';
+			return plan.files > 0
+				? `Test coverage of ${files} goes with it${when}.${leftOut}`
+				: `No test coverage goes with it: every file measured has changed since. Run the tests again first.`;
+		}
+		case 'named':
+			switch (plan.by) {
+				case 'project-file':
+					return `Test coverage comes from the reports this project’s sonar-project.properties names (${plan.property}), not from BFAST’s.`;
+				case 'settings':
+					return `Test coverage comes from ${plan.property} in the Scan settings, not from BFAST’s report.`;
+				case 'command':
+					return `The scan runs your own command, so BFAST adds no test coverage. Pass ${plan.property} in it to include some.`;
+			}
+		case 'ticket':
+			return 'No test coverage goes with it: the figures were measured on the workspace’s code, not on this branch’s.';
+	}
 }

@@ -357,6 +357,52 @@ suite('BFAST scan runner', () => {
 		assert.strictEqual(scanned.target.worktree, true);
 	});
 
+	test('a workspace scan is handed the tests’ coverage of what it analyses; a ticket’s never is', async () => {
+		const asked: string[] = [];
+		const coverage = {
+			property: () => 'sonar.x.lcov.reportPaths',
+			measured: async () => true,
+			reportFor: async (directory: string) => {
+				asked.push(directory);
+				return { lcov: 'SF:a.ts\nend_of_record\n', at: '2026-09-05T00:00:00.000Z', files: 1, leftOut: 2 };
+			}
+		};
+		const output: string[] = [];
+		const { deps, provider } = makeDeps(
+			{ reports: [PASSING], coverageSource: 'bfast' },
+			{ cwd: 'src' },
+			{
+				coverage,
+				onProgress: (event) => {
+					if (event.kind === 'output') {
+						output.push(event.text);
+					}
+				}
+			}
+		);
+		const requestOf = () => provider.operations.filter(({ kind }) => kind === 'scan').at(-1)?.request;
+
+		await runScan(deps);
+		assert.deepStrictEqual(asked, [path.join(WORKSPACE_ROOT, 'src')], 'the folder analysed, not the workspace');
+		assert.deepStrictEqual(requestOf()?.coverage, {
+			lcov: 'SF:a.ts\nend_of_record\n',
+			property: 'sonar.x.lcov.reportPaths'
+		});
+		assert.ok(output.some((text) => /coverage of 1 file sent.*2 left out/.test(text)), output.join(''));
+
+		await runScan(deps, storyId);
+		assert.strictEqual(requestOf()?.coverage, undefined);
+		assert.strictEqual(asked.length, 1);
+
+		// A tool that shows no coverage is never handed any.
+		const without = makeDeps({ reports: [PASSING] }, {}, { coverage });
+		await runScan(without.deps);
+		assert.strictEqual(
+			without.provider.operations.find(({ kind }) => kind === 'scan')?.request?.coverage,
+			undefined
+		);
+	});
+
 	test('a ticket with no environment is refused, never scanned at the workspace', async () => {
 		// Analysing the repo's main checkout under the ticket's name would file a
 		// verdict about code the ticket never touched.

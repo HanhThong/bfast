@@ -11,10 +11,14 @@ import { runProcess } from '../platform/runProcess';
 import { sharedLimiter } from '../platform/semaphore';
 import {
 	testsConcurrency,
+	testsCoverageProperty,
 	testsCwd,
 	testsIdleTimeoutMs,
 	testsTraceFrames
 } from '../settings/testsSettings';
+import { createCoverageStore, type CoverageStore } from '../testing/coverageStore';
+import { createServiceSuites, type ServiceSuites } from '../testing/serviceSuites';
+import { registerSuiteCommands } from '../testing/suiteCommands';
 import { registerTestCommands } from '../testing/testCommands';
 import { createTestBatches, type TestBatches } from '../testing/testBatches';
 import { settingsTestResultsContext } from '../testing/testResultsContext';
@@ -22,6 +26,8 @@ import { TestResultsStore } from '../testing/testResultsStore';
 import { RUN_FILE } from '../testing/testRunFile';
 import {
 	openEvidence,
+	openSuiteRun,
+	openSuiteSource,
 	openTraceSource,
 	openTraceViewer,
 	readEvidenceVideo,
@@ -31,9 +37,9 @@ import {
 } from '../testing/evidenceService';
 import { createTraceReader } from '../testing/traceReader';
 import { TraceViewerLauncher } from '../testing/traceViewerLauncher';
+import type { ScanCoverageAccess } from '../scan/scanCoverage';
 import type { CoreServices, FeatureModule } from './core';
-import type { EnvironmentHandle } from '../environments/environmentProvider';
-import { masterStack } from '../environments/masterStack';
+import { masterStack, type MasterEnvironmentAccess } from '../environments/masterStack';
 
 export interface TestsModuleDeps {
 	store: WritableTicketStore;
@@ -42,11 +48,12 @@ export interface TestsModuleDeps {
 	/** A run landed that changed no ticket file; open boards re-read their report. */
 	reloadBoards: () => Promise<void>;
 	/**
-	 * An environment by id — the master's, for its stack variables and to bring
-	 * a service's compose services up in. Read at call time; absent means no
-	 * environments section, and a service needing compose cannot run.
+	 * The environment store's lookup and queue — for the master environment: its
+	 * stack variables, and the stack a service's compose services come up in.
+	 * Absent means no environments section, and a service needing compose cannot
+	 * run.
 	 */
-	findEnvironment?: (id: string) => Promise<EnvironmentHandle | undefined>;
+	environments?: MasterEnvironmentAccess;
 }
 
 export interface TestsModule extends FeatureModule {
@@ -56,7 +63,13 @@ export interface TestsModule extends FeatureModule {
 	 * test case belongs to at most one running batch" across the two.
 	 */
 	batches: TestBatches;
+	/** The same for a service's whole suites: the palette command and every board. */
+	suites: ServiceSuites;
 	results: TestResultsStore;
+	/** The project's coverage, for a scan of the workspace. */
+	coverage: CoverageStore;
+	/** The same, as a scan takes it. */
+	scanCoverage: ScanCoverageAccess;
 	/** What a board's Tests tab needs. */
 	board: TestBoardServices;
 }
@@ -78,9 +91,9 @@ export function activateTests(core: CoreServices, deps: TestsModuleDeps): TestsM
 	const slots = sharedLimiter(() => Math.max(1, testsConcurrency(tests())));
 	// The master environment, for the stack variables every test command gets
 	// and the compose services a service's e2e test cases need up first.
-	const stack = deps.findEnvironment
+	const stack = deps.environments
 		? masterStack({
-				find: deps.findEnvironment,
+				environments: deps.environments,
 				settings: () => workspace.block('environments'),
 				runner: runProcess,
 				idleTimeoutMs: () => testsIdleTimeoutMs(tests())
@@ -96,6 +109,41 @@ export function activateTests(core: CoreServices, deps: TestsModuleDeps): TestsM
 			? { stackEnvironment: () => stack.stackEnvironment(), composeUp: stack.composeUp }
 			: {})
 	});
+
+	// A service's whole unit or e2e suite, from the same slots and the same stack.
+	const suites = createServiceSuites({
+		results,
+		settings: tests,
+		workspaceRoot: () => workspace.root(),
+		slots,
+		...(stack ? { stack } : {})
+	});
+
+	// The project's coverage. Looked at again after every run that could have
+	// moved it, once per batch; anything else only marks it old, and the next
+	// scan to ask pays for the look.
+	const coverage = createCoverageStore({
+		results,
+		resultsFolder: () => results.rootUri()?.fsPath,
+		workspaceRoot: () => workspace.root(),
+		settings: tests,
+		testCases: async () =>
+			(await deps.store.listSummaries())
+				.filter((ticket) => ticket.type === 'testcase')
+				.map(({ id, service }) => ({ id, ...(service !== undefined ? { service } : {}) }))
+	});
+	const coverageFollows = [
+		batches.onDidProgress((_root, event) => {
+			if (event.kind === 'done') {
+				void coverage.refresh();
+			}
+		}),
+		suites.onDidProgress((_ref, event) => {
+			if (event.kind === 'ended' && event.result.run) {
+				void coverage.refresh();
+			}
+		})
+	];
 
 	// "Open in Playwright Trace Viewer" with no command configured: the
 	// workspace's own Playwright, one viewer process per window. On a remote it
@@ -144,16 +192,30 @@ export function activateTests(core: CoreServices, deps: TestsModuleDeps): TestsM
 	// one per megabyte copied, and a folder without one is not a run yet. The
 	// tree is not repainted: a run changes no ticket.
 	const resultsWatcher = new TrackerWatcher(
-		() => void deps.reloadBoards(),
+		() => {
+			// The runs may be a teammate's, with reports in them.
+			coverage.invalidate();
+			void deps.reloadBoards();
+		},
 		() => false,
 		(relativePath) => !relativePath.endsWith(RUN_FILE)
 	);
 
 	return {
 		batches,
+		suites,
 		results,
+		coverage,
+		scanCoverage: {
+			property: () => testsCoverageProperty(tests()),
+			measured: async () => (await coverage.mergedReport()) !== undefined,
+			reportFor: (directory) => coverage.reportFor(directory)
+		},
 		board: {
 			batches,
+			suites,
+			openSuiteRun: (service, suite, run, what) => openSuiteRun(evidence, service, suite, run, what),
+			openSuiteSource: (folder, file, line) => openSuiteSource(evidence, folder, file, line),
 			results,
 			settings: tests,
 			openEvidence: (id, run, file) => openEvidence(evidence, id, run, file),
@@ -166,9 +228,11 @@ export function activateTests(core: CoreServices, deps: TestsModuleDeps): TestsM
 		},
 		onSettingsApplied(current) {
 			resultsWatcher.retarget(current ? settings.testResultsFolderUri(current) : undefined);
+			coverage.invalidate();
 		},
 		disposables: [
 			resultsWatcher,
+			...coverageFollows.map((dispose) => ({ dispose })),
 			output,
 			traceViewer,
 			...registerTestCommands({
@@ -179,7 +243,8 @@ export function activateTests(core: CoreServices, deps: TestsModuleDeps): TestsM
 				workspaceRoot: () => workspace.root(),
 				output,
 				refresh: deps.refresh
-			})
+			}),
+			...registerSuiteCommands({ suites, tests, output })
 		]
 	};
 }

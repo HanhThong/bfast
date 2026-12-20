@@ -200,6 +200,13 @@ separates tests from sources would make every test file a source file too, which
 scanner refuses as a file indexed twice. BFAST never writes a properties file into your
 repository.
 
+**Coverage.** A scan of the workspace mounts the merged test coverage read-only at
+`/tmp/bfast-coverage` and names it in one property (`tests.coverageProperty`), unless the file or
+`scan.properties` already sets that property. A folder of its own, not `/tmp/.scannerwork`, which is
+the scanner's. The scanner takes the absolute path although SonarSource documents only
+paths relative to the project root (checked against scanner-cli and SonarQube Community 26.11). See
+[docs/tests/services.md](../tests/services.md#sonarqube).
+
 **SCM detection.** `sonar.scm.provider=git` is set only when `.git` is a real directory
 inside the analysed folder. In an environment worktree it is a *file* pointing outside the
 mount, which makes the scanner find a repository it cannot read and flood the log with

@@ -101,6 +101,8 @@ the tracker (the settings form refuses a folder that is). One folder per test ca
       output.log                        the command's own output, stdout and stderr interleaved
       run.json                          the record: when, how it exited, which files, any warnings
     2026-09-05T11-04-10.007Z/          the next run, however it went
+  services/api/unit/<runId>/           a service's whole suite: the same files, tied to no ticket
+  coverage/                            the merged coverage, ignored by git — see services.md
 .tracker/
   EP-2-…/ST-2.1-…/AC-2.1.1-…/TC-2.1.1.1-Sign_in_returns_to_the_requested_page/
     TestCase.mdx  metadata.yaml  history.md      exactly the three files, whatever has run
@@ -121,6 +123,9 @@ the tracker (the settings form refuses a folder that is). One folder per test ca
   an editor and in `git diff`, capped at 64 000 characters (`MAX_RUN_LOG_CHARS`; `run.json`
   records `outputTruncated` when the cap cut it). The full stream is still in the "BFAST Tests"
   channel while the window lives.
+- **`coverage.lcov`** and **`coverage.json`** are there when the run wrote the lcov file its
+  settings name — rewritten with workspace paths, beside a hash of each source file. See
+  [services.md](services.md#coverage).
 - **`run.json`** is written last, so a folder without one is a write that died mid-way and is
   listed as outcome `unknown` — never as a verdict it did not reach. It is read forgivingly: a
   missing or malformed file still lists the folder, with whatever files are actually in it. The
@@ -195,7 +200,7 @@ and `&&` work; quoting rules are the platform's own.
   killed — the whole process tree — and recorded as `timeout`.
 - **Concurrency**: `tests.concurrency` commands run at once (default **1** — parallel
   test runs sharing one database bite people; opt in knowingly). The cap is **per
-  window, not per batch**: a second Run Tests while one is going is queued behind it
+  window, not per batch**, and a service's suite counts too: a second Run Tests while one is going is queued behind it
   rather than refused, so at the default of 1 no two test commands ever overlap,
   whatever tickets the two batches cover. Batches take slots in turn rather than
   first-come-first-served, so the second ticket starts making progress instead of
@@ -231,32 +236,24 @@ the tracker, not about the tab that started it.
 
 ## The Tests tab
 
-Every ticket's board has a third tab, **Tests**, beside Description and History. It is two
-columns — what to look at on the left, the run on the right — and the board's ticket type
-decides what the left column lists. Below 900px the columns stack.
+Every ticket's board has a third tab, **Tests**, beside Description and History. With services in the
+settings it has a row of tabs of its own — **Project**, then one per service — and the same box in each:
+a tree on the left, what is picked on the right. The tabs, the trees, what is picked first and the
+messages behind them are [services.md](services.md#the-boards-tests-tab)'s to say. What follows is what a
+run shows, wherever it is shown. The two sides stack when the board is narrow.
 
-- **A test case** lists its **run history** on the left, newest first — the verdict, when it
-  ran and for how long, the exit code — and shows the selected run on the right: the rendered
-  command, then the evidence — every video playing inline, images inline, a Playwright trace
-  behind a **Show** button that opens the board's own trace viewer (below), `output.log` behind
-  a disclosure that is open when the run failed, and every other file as a row with **Open**
-  and **Reveal**. The newest run is selected until an earlier one is clicked, and a
-  run that lands while the board is open shows itself unless an earlier one was picked.
-- **An acceptance criterion, a story or an epic** draws its **hierarchy** on the left — its
-  stories, their criteria, the test cases under each, in tree order; every test case wears its
-  latest verdict or **Not run yet**, every story and criterion says how many of its test cases
-  pass — and the selected test case on the right: the status pill, the key and title (a link
-  to that test case's own board), and its **latest run only**, in full; a line under it says
-  how many earlier runs its own board has. The first test case in tree order is selected until
-  one is clicked. A criterion with no test case yet is still a row, carrying its warning, and
-  an epic with such criteria says how many.
-- **Run tests** starts a batch for the board's ticket; **Stop** cancels the batch the board's
-  test cases are in — its own, or one a parent ticket started from the sidebar, which the tab
-  follows just the same ("started from ST-2.1"). An epic's board that two disjoint story batches
-  reach follows the first until it is done. While a batch runs, each test case row in the
-  hierarchy is its lane — waiting, running, then its verdict — a test case's board shows a
-  running row atop its history, and the log streams above the columns; when a test case
-  finishes, its new run appears at once, video included.
+- **The right side** names the test case and how it stands, its **run history** as a strip, newest first,
+  and the picked run: every video playing inline, images inline, a Playwright trace behind a **Show
+  trace** button that opens the board's own trace viewer (below), every other file as a row with **Open**
+  and **Reveal**, and the command with its output. The newest run is shown until an earlier one is
+  clicked, and a run that lands while the board is open shows itself unless an earlier one was picked.
+- **Run 5** starts a batch for the tab's test cases, and **Run** beside one of them a batch for that one;
+  **Stop** cancels the batch the board's test cases are in — its own, or one a parent ticket started from
+  the sidebar, which the tab follows just the same. An epic's board that two disjoint story batches reach
+  follows the first until it is done. While a batch runs, each test case's row is its lane — waiting,
+  running, then its verdict — and the picked one's output streams on the right; when a test case finishes,
+  its new run appears at once, video included. One that could not be run at all says why there, rather
+  than showing its last run's verdict.
 - **A Playwright trace opens inline.** A `.zip` in a run's files is shown as a row with
   **Show**, **Open in Playwright Trace Viewer** and **Reveal**; Show asks the extension host to
   read the archive (the host, never the webview — it has `zlib` and the webview has no Node),

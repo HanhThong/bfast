@@ -9,6 +9,9 @@ to show every BFAST feature on real code. Clone it to see how a project can be s
 its tickets, agents, environments, tests, code scan, coding agent and MCP server are all already
 configured and committed.
 
+To start an app of your own instead, use the [starter project](./starter-project.mdx): React and
+NestJS, with accounts and sign-in already working.
+
 This page shows the app, then walks through how each part of it is wired to BFAST. The last
 section explains how to run it yourself.
 
@@ -141,8 +144,8 @@ See [Environments](../guides/environments.mdx).
 
 ### Tests
 
-Run Tests runs one command per test case. There are two kinds of test in this project, and the
-settings send each test case to the right one:
+Run Tests runs one command per test case. There are two kinds of test case in this project, and the
+settings send each one to the right command. Each service also has suites that run whole:
 
 ```json title=".vscode/bfast.json"
 "tests": {
@@ -152,9 +155,24 @@ settings send each test case to the right one:
   "services": [
     {
       "id": "api", "name": "API", "folder": "services/api",
+      "unit": {
+        "command": "pnpm test",
+        "coverage": "coverage/lcov.info",
+        "report": "test-results/unit.xml"
+      },
       "e2e": {
+        "command": "pnpm e2e",
         "testCommand": "pnpm e2e -t \"{{id}} \"",
+        "report": "test-results/e2e.xml",
         "compose": ["web", "api", "postgres"]
+      }
+    },
+    {
+      "id": "web", "name": "Web", "folder": "services/web",
+      "unit": {
+        "command": "pnpm test",
+        "coverage": "coverage/lcov.info",
+        "report": "test-results/unit.xml"
       }
     }
   ]
@@ -167,6 +185,17 @@ settings send each test case to the right one:
 - **API tests.** 50 test cases carry `service: api` in their `metadata.yaml` (set with
   **Set Service…**). For those, BFAST first starts the `web`, `api` and `postgres` services of
   the master environment, then runs the API service's own test command in `services/api`.
+- **Whole suites and coverage.** A story's **Tests** tab has an **API** and a **Web** tab for them.
+  **Run all** beside **Unit** runs `pnpm test` in `services/api` or `services/web`: Vitest with
+  coverage, which writes `coverage/lcov.info` and needs no Docker. Beside **E2E**, with **Whole
+  suite** on, it runs every API test with `pnpm e2e`, after the same three services of the master
+  environment are up. It measures no coverage, because the API it tests runs in a container.
+- **Every test listed.** The `report` files are what lets the board list a suite's tests by folder, with a
+  run history for each. The Vitest configs write them with
+  `reporters: ['default', ['junit', { outputFile: 'test-results/unit.xml' }]]`.
+
+  ![The API tab of a story: the unit suite's 115 tests by folder, the run history, the coverage and the output](/img/screens/tests-services.png)
+
 - **Videos and traces.** A small Playwright reporter (`e2e/evidence-reporter.ts`) copies each
   test's video and trace to `e2e/evidence/<id>.webm` and `<id>.zip`. The `evidence` setting picks
   them up, and they appear on the board's **Tests** tab, where the trace opens inline. The reporter
@@ -183,7 +212,8 @@ browser action then waits 700 ms and highlights the element it acts on. See
 `"scan": { "mode": "auto" }` lets BFAST deploy and set up its own SonarQube. The project's
 `sonar-project.properties` sets the project key and which folders are source code and which are
 tests. BFAST uses the file's values instead of its own defaults, so a scan from BFAST matches one
-from CI. See [Code quality](../guides/code-quality.mdx).
+from CI. The file also names the two services' lcov reports, so a scan reads those and not BFAST's
+merged one. See [Code quality](../guides/code-quality.mdx).
 
 ### Implement and the MCP server
 
@@ -217,6 +247,9 @@ code .
    `password123`, or join the sample private quiz with the PIN `482913`.
 4. Right-click a story, for example **ST-3.1 Play a public quiz**, and choose **Run Tests**.
    Then open its board's **Tests** tab to watch the videos.
+5. On the same tab, open **API**, then **Web**, and click **Run all** beside **Unit** to see each
+   one's coverage. On **API**, choose **Whole suite** beside **E2E** and click **Run all** to run all of
+   its tests at once.
 
 The sample account and PIN are published here, and they exist only because the development
 override seeds them. The production stack (`docker-compose.yml` alone) starts with an empty

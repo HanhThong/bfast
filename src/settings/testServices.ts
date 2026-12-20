@@ -12,6 +12,7 @@
 // must be up first, and how to run **one** test case ticket assigned to the
 // service (`testCommand`, the `tests.command` grammar).
 
+import { isReservedFileName } from '../data/trackerPaths';
 import { unknownPlaceholders as unknownTemplatePlaceholders } from './commandTemplate';
 
 export interface ServiceSuite {
@@ -19,6 +20,8 @@ export interface ServiceSuite {
 	command?: string;
 	/** An lcov file the suite writes, relative to the service's folder. */
 	coverage?: string;
+	/** A JUnit XML file the suite writes, relative to the same folder: what lists its tests on the board. */
+	report?: string;
 }
 
 export interface ServiceE2e extends ServiceSuite {
@@ -30,6 +33,10 @@ export interface ServiceE2e extends ServiceSuite {
 	/** Compose services brought up in the master environment before any e2e run. */
 	compose?: string[];
 }
+
+/** The two suites a service can have; also the folder each one's runs are filed in. */
+export const SUITE_KINDS = ['unit', 'e2e'] as const;
+export type SuiteKind = (typeof SUITE_KINDS)[number];
 
 export interface TestService {
 	/** `[a-z0-9-]`, unique — what a test case's `service:` names, and its results folder. */
@@ -56,17 +63,33 @@ export function isServiceId(value: unknown): value is string {
 }
 
 /**
+ * Why an id cannot be used although its characters are fine, or `undefined`.
+ * An id names a folder in the results store, and Windows has no folder called
+ * `aux` or `con`: the suite would run there and have nowhere to file its run,
+ * and one committed from Linux would break a colleague's checkout.
+ *
+ * Asked on save and before a run, never on read — dropping the row would lose
+ * the service at the next save.
+ */
+export function reservedServiceIdError(id: string): string | undefined {
+	return isReservedFileName(id)
+		? `“${id}” cannot be a service id: Windows reserves the name, and the id names a results folder. Use another, such as “${id}-service”.`
+		: undefined;
+}
+
+/**
  * A service id from a folder or a name: `services/Orders API` → `orders-api`.
  * What the form proposes when a folder is picked before an id was typed.
  */
 export function suggestServiceId(source: string): string {
 	const last = source.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() ?? '';
-	return last
+	const id = last
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, '-')
 		.replace(/^-+|-+$/g, '')
 		.slice(0, MAX_SERVICE_ID)
 		.replace(/-+$/, '');
+	return isReservedFileName(id) ? `${id}-service` : id;
 }
 
 /** The services of a parsed `tests` block, never `undefined`. */
@@ -83,6 +106,16 @@ export function findService(
 
 export function serviceLabel(service: TestService): string {
 	return service.name ?? service.id;
+}
+
+/** The command that runs a service's whole unit or e2e suite. */
+export function suiteCommand(service: TestService, kind: SuiteKind): string | undefined {
+	return service[kind]?.command;
+}
+
+/** “API unit tests” — a suite as every surface names it. */
+export function suiteLabel(service: TestService, kind: SuiteKind): string {
+	return `${serviceLabel(service)} ${kind} tests`;
 }
 
 /**
@@ -142,6 +175,10 @@ export function validateTestServices(
 		if (!isServiceId(id)) {
 			return `${where}: an id is lower-case letters, digits and dashes, starting with a letter or digit, at most ${MAX_SERVICE_ID} characters.`;
 		}
+		const reserved = reservedServiceIdError(id);
+		if (reserved) {
+			return reserved;
+		}
 		if (seen.has(id)) {
 			return `Two services share the id “${id}”.`;
 		}
@@ -158,11 +195,13 @@ export function validateTestServices(
 		if (tracker.length > 0 && (folder === tracker || folder.startsWith(`${tracker}/`))) {
 			return `${where}: the folder must not be inside the tracker folder.`;
 		}
-		for (const [label, coverage] of [
+		for (const [label, file] of [
 			['unit coverage file', service.unit?.coverage],
-			['e2e coverage file', service.e2e?.coverage]
+			['unit test report', service.unit?.report],
+			['e2e coverage file', service.e2e?.coverage],
+			['e2e test report', service.e2e?.report]
 		] as const) {
-			const value = normalizePath(coverage ?? '');
+			const value = normalizePath(file ?? '');
 			const error = value.length > 0 ? pathError(value) : undefined;
 			if (error) {
 				return `${where}: the ${label} ${error}`;
@@ -183,6 +222,11 @@ export function unknownServicePlaceholders(command: string): string[] {
 	return unknownTemplatePlaceholders(command, SERVICE_TEST_PLACEHOLDERS);
 }
 
+/** The same for a suite's command, which takes none at all: there is no ticket to take one from. */
+export function unknownSuitePlaceholders(command: string): string[] {
+	return unknownTemplatePlaceholders(command, []);
+}
+
 /** A row the user added and left empty. */
 function isBlank(service: TestService): boolean {
 	const values = [
@@ -191,9 +235,11 @@ function isBlank(service: TestService): boolean {
 		service.folder,
 		service.unit?.command,
 		service.unit?.coverage,
+		service.unit?.report,
 		service.e2e?.command,
 		service.e2e?.testCommand,
 		service.e2e?.coverage,
+		service.e2e?.report,
 		...(service.e2e?.compose ?? [])
 	];
 	return values.every((value) => value === undefined || value.trim().length === 0);
@@ -204,7 +250,11 @@ function parseSuite(raw: unknown): ServiceSuite | undefined {
 		return undefined;
 	}
 	const source = raw as Record<string, unknown>;
-	const suite: ServiceSuite = { ...text('command', source.command), ...relative('coverage', source.coverage) };
+	const suite: ServiceSuite = {
+		...text('command', source.command),
+		...relative('coverage', source.coverage),
+		...relative('report', source.report)
+	};
 	return Object.keys(suite).length > 0 ? suite : undefined;
 }
 
@@ -227,6 +277,7 @@ function parseE2e(raw: unknown): ServiceE2e | undefined {
 		...text('command', source.command),
 		...text('testCommand', source.testCommand),
 		...relative('coverage', source.coverage),
+		...relative('report', source.report),
 		...(compose.length > 0 ? { compose } : {})
 	};
 	return Object.keys(e2e).length > 0 ? e2e : undefined;

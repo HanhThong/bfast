@@ -7,7 +7,13 @@
 // along for the ride. `ScanServerStatus` is the one type taken from the seam,
 // and it is a string union — nothing runtime crosses.
 import type { ScanServerStatus } from '../../scan/scanProvider';
-import type { ScanOutcome, ScanPhase, ScanReport, ScanTargetRef } from '../../scan/scanReport';
+import type {
+	ScanCoveragePlan,
+	ScanOutcome,
+	ScanPhase,
+	ScanReport,
+	ScanTargetRef
+} from '../../scan/scanReport';
 import type { ScanMode } from '../../settings/scanSettings';
 
 /** What this part of the webview sends to the extension host. */
@@ -54,6 +60,8 @@ export type HostToScan =
 			available: boolean;
 			/** Why a scan cannot run, when it cannot. */
 			unavailable?: string;
+			/** What it will be given of the test coverage; sent a moment after the rest. */
+			coverage?: ScanCoveragePlan;
 	  }
 	/** Which of the five screens the tab is on. The host owns it, as `generatePhase` does. */
 	| { type: 'scanPhase'; phase: ScanPhase }

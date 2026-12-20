@@ -9,8 +9,10 @@ import type { DesignStore } from '../design/designStore';
 import type { UiReferences } from '../design/uiDesign';
 import type { UiDraftStore } from '../design/uiDraftStore';
 import type { AiSettings } from '../settings/aiSettings';
+import type { SuiteKind } from '../settings/testServices';
 import type { TestsSettings } from '../settings/testsSettings';
 import type { TestBatches } from '../testing/testBatches';
+import type { ServiceSuites } from '../testing/serviceSuites';
 import type { TestResultsStore } from '../testing/testResultsStore';
 import type { TraceFrameResult, TraceReadResult } from '../testing/traceReader';
 
@@ -96,6 +98,12 @@ export interface AiBoardServices {
 
 export interface TestBoardServices {
 	batches: TestBatches;
+	/** Every service's whole suites — the service tabs of every board but a test case's. */
+	suites: ServiceSuites;
+	/** A suite run's log in an editor, or its folder — the host checks where it leads. */
+	openSuiteRun: (service: string, suite: SuiteKind, run: string, what: 'log' | 'folder') => Promise<void>;
+	/** The file a suite's test is in, at a line. */
+	openSuiteSource: (folder: string, file: string, line?: number) => Promise<void>;
 	/** Where runs are filed — the Tests tab's run history and the base its evidence urls resolve against. */
 	results: TestResultsStore;
 	/** Read at call time, so a settings change reaches the next paint. */

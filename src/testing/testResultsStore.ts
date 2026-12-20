@@ -1,5 +1,5 @@
-// The test results store: every recorded run of every test case, filed
-// **outside the tracker** under `tests.resultsFolder` — see
+// The test results store: every recorded run of every test case, and of every
+// service's whole suite, filed **outside the tracker** under `tests.resultsFolder` — see
 // `testResultsPaths.ts` for the layout and why it is keyed by id.
 //
 // This is the other history. `history.md` inside a ticket folder records what
@@ -18,17 +18,28 @@
 import * as vscode from 'vscode';
 import type { TestRunFile, TestRunRecord } from '../data/types';
 import { suffixFileName } from '../data/trackerPaths';
-import { evidenceFileName, testCaseResultsFolder } from './testResultsPaths';
 import {
+	evidenceFileName,
+	serviceResultsSegments,
+	testCaseResultsFolder
+} from './testResultsPaths';
+import { isServiceId, type SuiteKind } from '../settings/testServices';
+import {
+	COVERAGE_FILE,
+	COVERAGE_HASHES_FILE,
 	OUTPUT_FILE,
 	parseTestRun,
+	RECORD_FILES,
 	RUN_FILE,
 	runIdFor,
 	serializeTestRun,
+	startedAtFromRunId,
+	TESTS_FILE,
 	type NewTestRun,
 	type RunFolderEntry
 } from './testRunFile';
 import { errorMessage } from '../platform/errors';
+import { parseTestFiles, summarizeTests, type SuiteTestFile } from '../shared/suiteTests';
 
 /**
  * Everything the store needs from the outside world, read at call time — the
@@ -52,6 +63,25 @@ export class TestResultsNotConfiguredError extends Error {
 
 /** How many numbered siblings are tried before a name is given up on. */
 const MAX_NAME_ATTEMPTS = 10;
+/** How far back a report is looked for, so a suite that stopped writing one is let go of. */
+const MAX_COVERAGE_LOOKBACK = 20;
+
+/** A filed report, as the merge reads it. */
+export interface StoredCoverage {
+	/** The run folder's name. */
+	run: string;
+	/** ISO 8601; absent for a folder not named after a time. */
+	startedAt: string | undefined;
+	/** The report and its hashes — apart, so finding out that nothing moved reads neither. */
+	read(): Promise<{
+		lcov: string;
+		/** Source path → hash, empty when the file is gone or unreadable. */
+		hashes: Record<string, string>;
+	}>;
+}
+
+/** Whose runs: a test case's, or one suite of a service. */
+export type CoverageOwner = { testCase: string } | { service: string; suite: SuiteKind };
 
 export class TestResultsStore {
 	/** Serialises writes, so two runs landing at once cannot pick the same folder. */
@@ -75,8 +105,8 @@ export class TestResultsStore {
 	}
 
 	/**
-	 * Files one run: the evidence files copied in, then `output.log`, then
-	 * `run.json` last — so a folder without one is a write that died, not a
+	 * Files one run: the evidence files copied in, then `output.log` and what the
+	 * run covered, then `run.json` last — so a folder without one is a write that died, not a
 	 * verdict. Creates the folders on first use. Files are copied provider-side
 	 * (`workspace.fs.copy`), never read into memory.
 	 *
@@ -84,8 +114,18 @@ export class TestResultsStore {
 	 * verdict moves the ticket, is the only thing that does.
 	 */
 	async addRun(id: string, run: NewTestRun): Promise<TestRunRecord> {
+		return this.file([testCaseResultsFolder(id)], id, run);
+	}
+
+	/** `addRun` for a service's whole suite, filed under `services/<id>/<kind>/`. */
+	async addServiceRun(serviceId: string, kind: SuiteKind, run: NewTestRun): Promise<TestRunRecord> {
+		return this.file(suiteSegments(serviceId, kind), `${serviceId} ${kind}`, run);
+	}
+
+	/** Files one run in the folder `segments` name, which `owner` is named after in an error. */
+	private file(segments: string[], owner: string, run: NewTestRun): Promise<TestRunRecord> {
 		return this.write(async () => {
-			const folder = await this.writableTestCaseFolder(id);
+			const folder = await this.writableFolder(segments, owner);
 
 			// The start time names the folder; two runs starting in one millisecond
 			// (a test's fake, more likely than a suite) get a numbered sibling.
@@ -102,7 +142,7 @@ export class TestResultsStore {
 
 			const warnings = [...(run.warnings ?? [])];
 			const files: TestRunFile[] = [];
-			const taken = new Set<string>([RUN_FILE, OUTPUT_FILE]);
+			const taken = new Set<string>(RECORD_FILES);
 			for (const source of run.files) {
 				let name = evidenceFileName(source);
 				for (let attempt = 1; taken.has(name); attempt++) {
@@ -124,6 +164,17 @@ export class TestResultsStore {
 			}
 
 			await this.writeFile(target, OUTPUT_FILE, run.output);
+			if (run.coverage) {
+				await this.writeFile(target, COVERAGE_FILE, run.coverage.lcov);
+				await this.writeFile(
+					target,
+					COVERAGE_HASHES_FILE,
+					`${JSON.stringify(run.coverage.hashes, null, 1)}\n`
+				);
+			}
+			if (run.tests) {
+				await this.writeFile(target, TESTS_FILE, `${JSON.stringify(run.tests, null, 1)}\n`);
+			}
 			await this.writeFile(
 				target,
 				RUN_FILE,
@@ -137,7 +188,9 @@ export class TestResultsStore {
 					...(run.evidencePattern ? { evidencePattern: run.evidencePattern } : {}),
 					files,
 					...(run.outputTruncated ? { outputTruncated: true } : {}),
-					...(warnings.length > 0 ? { warnings } : {})
+					...(warnings.length > 0 ? { warnings } : {}),
+					...(run.coverage ? { coverage: run.coverage.totals } : {}),
+					...(run.tests ? { tests: summarizeTests(run.tests) } : {})
 				})
 			);
 
@@ -153,20 +206,31 @@ export class TestResultsStore {
 	 * `limit` folders are read; the rest are counted. A read, not queued: what
 	 * it finds is whatever is on disk right now.
 	 */
-	async listRuns(
+	listRuns(
 		id: string,
 		limit = Number.POSITIVE_INFINITY
 	): Promise<{ runs: TestRunRecord[]; total: number }> {
-		const folder = await this.readableTestCaseFolder(id);
+		return this.list([testCaseResultsFolder(id)], limit);
+	}
+
+	/** `listRuns` for a service's suite. */
+	async listServiceRuns(
+		serviceId: string,
+		kind: SuiteKind,
+		limit = Number.POSITIVE_INFINITY
+	): Promise<{ runs: TestRunRecord[]; total: number }> {
+		return this.list(suiteSegments(serviceId, kind), limit);
+	}
+
+	private async list(
+		segments: string[],
+		limit: number
+	): Promise<{ runs: TestRunRecord[]; total: number }> {
+		const folder = await this.readableFolder(segments);
 		if (!folder) {
 			return { runs: [], total: 0 };
 		}
-		const names = (await this.readDirectory(folder))
-			.filter(([, fileType]) => fileType & vscode.FileType.Directory)
-			// A symlinked folder is not a run: following it could leave the store.
-			.filter(([, fileType]) => !(fileType & vscode.FileType.SymbolicLink))
-			.map(([name]) => name)
-			.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+		const names = await this.runFolders(folder);
 
 		const runs: TestRunRecord[] = [];
 		for (const name of names.slice(0, Math.max(0, limit))) {
@@ -176,26 +240,39 @@ export class TestResultsStore {
 	}
 
 	/** The tail of a run's `output.log`; `undefined` when the run or the file is gone. */
-	async readOutput(
+	readOutput(
 		id: string,
 		runId: string,
 		maxChars: number
 	): Promise<{ text: string; truncated: boolean } | undefined> {
-		const folder = await this.readableTestCaseFolder(id);
-		if (!folder) {
-			return undefined;
-		}
-		// The same posture as the listing: a symlinked run folder or log is not a run.
-		const runEntry = (await this.readDirectory(folder)).find(([name]) => name === runId);
-		if (!runEntry || runEntry[1] & vscode.FileType.SymbolicLink) {
-			return undefined;
-		}
-		const run = vscode.Uri.joinPath(folder, runId);
-		const logEntry = (await this.readDirectory(run)).find(([name]) => name === OUTPUT_FILE);
-		if (!logEntry || logEntry[1] & vscode.FileType.SymbolicLink) {
-			return undefined;
-		}
-		const text = await this.readFile(run, OUTPUT_FILE);
+		return this.output([testCaseResultsFolder(id)], runId, maxChars);
+	}
+
+	/** `readOutput` for a service's suite. */
+	async readServiceOutput(
+		serviceId: string,
+		kind: SuiteKind,
+		runId: string,
+		maxChars: number
+	): Promise<{ text: string; truncated: boolean } | undefined> {
+		return this.output(suiteSegments(serviceId, kind), runId, maxChars);
+	}
+
+	/** The tests of one run of a suite; `undefined` when it kept no list of them. */
+	async readServiceTests(
+		serviceId: string,
+		kind: SuiteKind,
+		runId: string
+	): Promise<SuiteTestFile[] | undefined> {
+		return parseTestFiles(await this.recordFile(suiteSegments(serviceId, kind), runId, TESTS_FILE));
+	}
+
+	private async output(
+		segments: string[],
+		runId: string,
+		maxChars: number
+	): Promise<{ text: string; truncated: boolean } | undefined> {
+		const text = await this.recordFile(segments, runId, OUTPUT_FILE);
 		if (text === undefined) {
 			return undefined;
 		}
@@ -204,39 +281,122 @@ export class TestResultsStore {
 			: { text, truncated: false };
 	}
 
-	/**
-	 * The test case's folder when it is a real directory; `undefined` when it
-	 * is absent (no runs yet) or a symbolic link — the results folder may be
-	 * pulled from git, and a link there would point every run's folder —
-	 * listed, played, opened — somewhere else on the disk.
-	 */
-	private async readableTestCaseFolder(id: string): Promise<vscode.Uri | undefined> {
-		const root = this.context.rootUri();
-		if (!root) {
+	/** One of the files BFAST writes into a run folder, read as text. */
+	private async recordFile(
+		segments: string[],
+		runId: string,
+		name: string
+	): Promise<string | undefined> {
+		const folder = await this.readableFolder(segments);
+		if (!folder) {
 			return undefined;
 		}
-		const name = testCaseResultsFolder(id);
-		const entry = (await this.readDirectory(root)).find(([entryName]) => entryName === name);
-		if (!entry || entry[1] & vscode.FileType.SymbolicLink || !(entry[1] & vscode.FileType.Directory)) {
+		// The same posture as the listing: a symlinked run folder or log is not a run.
+		const runEntry = (await this.readDirectory(folder)).find(([entry]) => entry === runId);
+		if (!runEntry || runEntry[1] & vscode.FileType.SymbolicLink) {
 			return undefined;
 		}
-		return vscode.Uri.joinPath(root, name);
+		const run = vscode.Uri.joinPath(folder, runId);
+		const type = await this.entryType(run, name);
+		if (type === undefined || type & vscode.FileType.SymbolicLink) {
+			return undefined;
+		}
+		return this.readFile(run, name);
 	}
 
-	/** The same, for a write: created when absent, refused when a link. */
-	private async writableTestCaseFolder(id: string): Promise<vscode.Uri> {
-		const root = this.context.rootUri();
-		if (!root) {
+	/**
+	 * What the newest run **that has a report** covered, for the merge. Not simply
+	 * the latest run: many tools write no report when a test fails, and one red
+	 * run must not take a whole suite out of the project's figure.
+	 */
+	async latestCoverage(owner: CoverageOwner): Promise<StoredCoverage | undefined> {
+		const folder = await this.readableFolder(
+			'testCase' in owner
+				? [testCaseResultsFolder(owner.testCase)]
+				: suiteSegments(owner.service, owner.suite)
+		);
+		if (!folder) {
+			return undefined;
+		}
+		const names = (await this.runFolders(folder)).slice(0, MAX_COVERAGE_LOOKBACK);
+		for (const name of names) {
+			const run = vscode.Uri.joinPath(folder, name);
+			const type = await this.entryType(run, COVERAGE_FILE);
+			if (
+				type !== undefined &&
+				!(type & vscode.FileType.SymbolicLink) &&
+				type & vscode.FileType.File
+			) {
+				return {
+					run: name,
+					startedAt: startedAtFromRunId(name.replace(/-\d+$/, '')),
+					read: async () => ({
+						lcov: (await this.readFile(run, COVERAGE_FILE)) ?? '',
+						hashes: parseHashes(await this.readFile(run, COVERAGE_HASHES_FILE))
+					})
+				};
+			}
+		}
+		return undefined;
+	}
+
+	/** The run folders of one owner, newest first: the name is the start time. */
+	private async runFolders(folder: vscode.Uri): Promise<string[]> {
+		return (await this.readDirectory(folder))
+			.filter(([, fileType]) => fileType & vscode.FileType.Directory)
+			// A symlinked folder is not a run: following it could leave the store.
+			.filter(([, fileType]) => !(fileType & vscode.FileType.SymbolicLink))
+			.map(([name]) => name)
+			.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+	}
+
+	/**
+	 * The folder `segments` name when every one of them is a real directory;
+	 * `undefined` when one is absent (no runs yet) or a symbolic link — the
+	 * results folder may be pulled from git, and a link anywhere on the way would
+	 * point every run's folder — listed, played, opened — somewhere else on the
+	 * disk.
+	 */
+	private async readableFolder(segments: readonly string[]): Promise<vscode.Uri | undefined> {
+		let folder = this.context.rootUri();
+		for (const name of segments) {
+			if (!folder) {
+				return undefined;
+			}
+			const type = await this.entryType(folder, name);
+			if (
+				type === undefined ||
+				type & vscode.FileType.SymbolicLink ||
+				!(type & vscode.FileType.Directory)
+			) {
+				return undefined;
+			}
+			folder = vscode.Uri.joinPath(folder, name);
+		}
+		return folder;
+	}
+
+	/** The same, for a write: created when absent, refused when one is a link. */
+	private async writableFolder(segments: readonly string[], owner: string): Promise<vscode.Uri> {
+		let folder = this.context.rootUri();
+		if (!folder) {
 			throw new TestResultsNotConfiguredError();
 		}
-		const name = testCaseResultsFolder(id);
-		const entry = (await this.readDirectory(root)).find(([entryName]) => entryName === name);
-		if (entry && entry[1] & vscode.FileType.SymbolicLink) {
-			throw new Error(`${id}'s results folder is a symbolic link; BFAST will not write through it.`);
+		for (const name of segments) {
+			const type = await this.entryType(folder, name);
+			if (type !== undefined && type & vscode.FileType.SymbolicLink) {
+				throw new Error(
+					`${owner}'s results folder is a symbolic link; BFAST will not write through it.`
+				);
+			}
+			folder = vscode.Uri.joinPath(folder, name);
 		}
-		const folder = vscode.Uri.joinPath(root, name);
 		await vscode.workspace.fs.createDirectory(folder);
 		return folder;
+	}
+
+	private async entryType(folder: vscode.Uri, name: string): Promise<vscode.FileType | undefined> {
+		return (await this.readDirectory(folder)).find(([entry]) => entry === name)?.[1];
 	}
 
 	/** One run folder, read forgivingly: the listing is the truth, `run.json` annotates it. */
@@ -252,7 +412,7 @@ export class TestResultsStore {
 							? 'directory'
 							: 'other';
 			let size: number | undefined;
-			if (kind === 'file' && entryName !== RUN_FILE && entryName !== OUTPUT_FILE) {
+			if (kind === 'file' && !RECORD_FILES.includes(entryName)) {
 				try {
 					size = (await vscode.workspace.fs.stat(vscode.Uri.joinPath(folder, entryName))).size;
 				} catch {
@@ -302,5 +462,30 @@ export class TestResultsStore {
 		} catch {
 			return false;
 		}
+	}
+}
+
+/**
+ * A suite's folder. The id comes from settings, and from a webview message by
+ * way of them; it becomes a path here, so it is checked here too.
+ */
+function suiteSegments(serviceId: string, kind: SuiteKind): string[] {
+	if (!isServiceId(serviceId)) {
+		throw new Error(`“${serviceId}” is not a service id.`);
+	}
+	return serviceResultsSegments(serviceId, kind);
+}
+
+/** `coverage.json`, read forgivingly: a path with no usable hash is simply not there. */
+function parseHashes(text: string | undefined): Record<string, string> {
+	try {
+		const raw: unknown = JSON.parse(text ?? '');
+		return typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+			? Object.fromEntries(
+					Object.entries(raw).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+				)
+			: {};
+	} catch {
+		return {};
 	}
 }

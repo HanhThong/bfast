@@ -10,6 +10,7 @@
 // for the batches a board follows and the asset roots it hands the webview.
 
 import type { TicketStore } from '../data/ticketStore';
+import type { TicketSummary } from '../data/types';
 import { buildTree, collectTestCases, findNode, type TicketNode } from '../data/ticketTree';
 import type { TestReport, TestReportCase, TestReportNode } from './testReport';
 import type { TestResultsStore } from './testResultsStore';
@@ -36,6 +37,7 @@ export async function buildTestReport(
 			key: ticket.key,
 			title: ticket.title,
 			status: ticket.status,
+			...(ticket.service !== undefined ? { service: ticket.service } : {}),
 			...(ticket.warning ? { warning: ticket.warning } : {}),
 			...(listed.runs[0] ? { latest: listed.runs[0] } : {}),
 			runCount: listed.total
@@ -53,7 +55,7 @@ export async function buildTestReport(
 		// The board's children, not the board: it is the tab's header. A test
 		// case has none, so its tree is `[]` with no special case.
 		tree: node.children.map(toReportNode),
-		acsWithoutTestCase: countChildlessCriteria(node)
+		ancestors: ancestorsOf(node.ticket.id, summaries)
 	};
 }
 
@@ -70,20 +72,14 @@ function toReportNode(node: TicketNode): TestReportNode {
 	};
 }
 
-/** Criteria in the subtree with no test case — why an empty tab is empty. */
-function countChildlessCriteria(node: TicketNode): number {
-	let count = 0;
-	const walk = (current: TicketNode): void => {
-		if (
-			current.ticket.type === 'ac' &&
-			!current.children.some((child) => child.ticket.type === 'testcase')
-		) {
-			count++;
-		}
-		for (const child of current.children) {
-			walk(child);
-		}
-	};
-	walk(node);
-	return count;
+/** Nearest first. By `parentId`, which is the nesting's — an id is never read for its ancestry. */
+function ancestorsOf(id: string, summaries: readonly TicketSummary[]): TestReport['ancestors'] {
+	const byId = new Map(summaries.map((ticket) => [ticket.id, ticket] as const));
+	const ancestors: TestReport['ancestors'] = [];
+	let current = byId.get(byId.get(id)?.parentId ?? '');
+	while (current) {
+		ancestors.push({ id: current.id, key: current.key, title: current.title, type: current.type });
+		current = byId.get(current.parentId ?? '');
+	}
+	return ancestors;
 }

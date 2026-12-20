@@ -13,7 +13,7 @@
   "bugs": {
     "url": "https://github.com/HanhThong/bfast/issues"
   },
-  "version": "0.2.1",
+  "version": "0.3.0",
   "engines": {
     "vscode": "^1.134.0"
   },
@@ -207,6 +207,11 @@
       {
         "command": "bfast.runTests",
         "title": "Run Tests",
+        "category": "BFAST"
+      },
+      {
+        "command": "bfast.runServiceTests",
+        "title": "Run Service Tests...",
         "category": "BFAST"
       },
       {
@@ -616,6 +621,10 @@
         {
           "command": "bfast.runTests",
           "when": "false"
+        },
+        {
+          "command": "bfast.runServiceTests",
+          "when": "bfast.configured"
         },
         {
           "command": "bfast.implement",

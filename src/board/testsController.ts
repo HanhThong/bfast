@@ -6,8 +6,8 @@ import { isSafeEvidenceSegment } from '../shared/evidencePath';
 import { unhandled } from '../platform/exhaustive';
 import type { TestsToHost } from '../shared/protocol';
 import {
+	testsCommand,
 	testsConcurrency,
-	testsConfigured,
 	testsEvidence,
 	testsEvidenceCommand
 } from '../settings/testsSettings';
@@ -98,10 +98,24 @@ export class TestsController {
 				void this.host.pin();
 				// Followed from before its first event: a batch that aborts before it
 				// has a scope (a missing cwd) still has to reach the tab that pressed Run.
-				this.relevantBatches.add(message.id);
-				const started = await this.tests.batches.start(message.id);
+				// One test case is a batch of its own, whose root it is.
+				const { testCase } = message;
+				if (testCase !== undefined && !this.reportedTestCases.has(testCase)) {
+					this.host.post({
+						type: 'testsError',
+						id: message.id,
+						message: `${testCase} is no longer under ${message.id}.`
+					});
+					break;
+				}
+				const root = testCase ?? message.id;
+				this.relevantBatches.add(root);
+				const started = await this.tests.batches.start(
+					root,
+					testCase === undefined ? { service: message.service } : undefined
+				);
 				if (started.kind === 'refused') {
-					this.relevantBatches.delete(message.id);
+					this.relevantBatches.delete(root);
 					this.host.post({ type: 'testsError', id: message.id, message: started.message });
 				}
 				break;
@@ -247,6 +261,7 @@ export class TestsController {
 				}
 				const batch = running ? batches.snapshot(running) : undefined;
 				const settings = this.tests.settings();
+				const command = testsCommand(settings);
 				const evidenceCommand = testsEvidenceCommand(settings) !== undefined;
 				// A few `stat`s per paint, so the button can say what it will do
 				// before it is pressed; the command wins when it is set.
@@ -263,17 +278,19 @@ export class TestsController {
 					id,
 					report,
 					evidenceBases,
-					// A service's test case command counts: a tracker whose test cases
-					// all run as services needs no project command.
-					configured: testsConfigured(settings),
 					evidenceConfigured: testsEvidence(settings) !== undefined,
 					canOpenEvidence: evidenceCommand,
 					traceViewer,
 					concurrency: testsConcurrency(settings),
+					...(command !== undefined ? { command } : {}),
 					services: testServices(settings).map((service) => ({
 						id: service.id,
 						label: serviceLabel(service),
-						runnable: service.e2e?.testCommand !== undefined
+						folder: service.folder,
+						...(service.e2e?.testCommand !== undefined
+							? { command: service.e2e.testCommand }
+							: {}),
+						compose: service.e2e?.compose ?? []
 					})),
 					...(running ? { running } : {}),
 					...(batch ? { batch } : {})

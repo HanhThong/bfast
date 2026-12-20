@@ -132,4 +132,61 @@ suite('sharedLimiter', () => {
 		await settle();
 		assert.strictEqual(opened, 2, 'both waiters fit under the raised limit');
 	});
+
+	test('a waiter whose signal fires leaves at once, and takes no slot with it', async () => {
+		const slots = sharedLimiter(() => 1);
+		const release = await slots.acquire({});
+		const stop = new AbortController();
+		let answered = false;
+		const waiting = slots.acquire({}, stop.signal).then((slot) => {
+			answered = true;
+			return slot;
+		});
+		await settle();
+		assert.strictEqual(answered, false);
+
+		stop.abort();
+		assert.strictEqual(await waiting, undefined, 'no slot, and no wait for the holder');
+
+		// The one it left behind is not skipped, and the cap is what it was.
+		let next = 0;
+		void slots.acquire({}).then(() => next++);
+		void slots.acquire({}).then(() => next++);
+		await settle();
+		assert.strictEqual(next, 0);
+		release();
+		await settle();
+		assert.strictEqual(next, 1);
+	});
+
+	test('a signal that fires as the slot is served leaks nothing', async () => {
+		const slots = sharedLimiter(() => 1);
+		const release = await slots.acquire({});
+		const stop = new AbortController();
+		const waiting = slots.acquire({}, stop.signal);
+		await settle();
+
+		// Served and stopped in the same tick, before the waiter's continuation.
+		release();
+		stop.abort();
+		const slot = await waiting;
+		assert.ok(slot, 'a slot already granted is answered, so its owner can give it back');
+		slot();
+
+		let next = false;
+		void slots.acquire({}).then(() => (next = true));
+		await settle();
+		assert.strictEqual(next, true);
+	});
+
+	test('a signal that has already fired takes no slot at all', async () => {
+		const slots = sharedLimiter(() => 1);
+		const stop = new AbortController();
+		stop.abort();
+		assert.strictEqual(await slots.acquire({}, stop.signal), undefined);
+		let next = false;
+		void slots.acquire({}).then(() => (next = true));
+		await settle();
+		assert.strictEqual(next, true);
+	});
 });

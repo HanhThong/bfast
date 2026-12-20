@@ -13,9 +13,27 @@
 
 import { isSafeEvidenceSegment } from '../shared/evidencePath';
 import type { TestRunFile, TestRunOutcome, TestRunRecord } from '../data/types';
+import { parseTotals } from '../shared/coverage';
+import { parseTestCounts, type SuiteTestFile } from '../shared/suiteTests';
+import type { RunCoverage } from './coverageFile';
 
 export const RUN_FILE = 'run.json';
 export const OUTPUT_FILE = 'output.log';
+/** What the run covered, rewritten with workspace paths — see `coverageFile.ts`. */
+export const COVERAGE_FILE = 'coverage.lcov';
+/** The hash of each source file it was measured on. */
+export const COVERAGE_HASHES_FILE = 'coverage.json';
+/** The tests of a suite's run, from the JUnit report it wrote — see `suiteTestsFile.ts`. */
+export const TESTS_FILE = 'tests.json';
+
+/** The files BFAST itself writes into a run folder: never evidence, and never a name evidence may take. */
+export const RECORD_FILES: readonly string[] = [
+	RUN_FILE,
+	OUTPUT_FILE,
+	COVERAGE_FILE,
+	COVERAGE_HASHES_FILE,
+	TESTS_FILE
+];
 
 /** The run's folder name: its start time, with `:` (illegal on Windows) as `-`. */
 export function runIdFor(startedAt: string): string {
@@ -51,6 +69,8 @@ export interface NewTestRun {
 	evidencePattern?: string;
 	files: string[];
 	warnings?: string[];
+	coverage?: RunCoverage;
+	tests?: SuiteTestFile[];
 }
 
 /** One entry of a run folder's listing, as the store reads it. */
@@ -81,7 +101,7 @@ export function parseTestRun(
 	const onDisk = new Map<string, RunFolderEntry>();
 	for (const entry of entries) {
 		// Symlinks are never evidence: following one could leave the ticket folder.
-		if (entry.kind === 'file' && entry.name !== RUN_FILE && entry.name !== OUTPUT_FILE) {
+		if (entry.kind === 'file' && !RECORD_FILES.includes(entry.name)) {
 			onDisk.set(entry.name, entry);
 		}
 	}
@@ -113,7 +133,9 @@ export function parseTestRun(
 		files,
 		hasOutput: entries.some((entry) => entry.kind === 'file' && entry.name === OUTPUT_FILE),
 		...(json?.outputTruncated === true ? { outputTruncated: true } : {}),
-		...optional('warnings', readStrings(json, 'warnings'))
+		...optional('warnings', readStrings(json, 'warnings')),
+		...optional('coverage', parseTotals(json?.coverage)),
+		...optional('tests', parseTestCounts(json?.tests))
 	};
 }
 
@@ -129,7 +151,10 @@ export function serializeTestRun(record: NewTestRunRecord): string {
 		evidencePattern: record.evidencePattern,
 		files: record.files.map((file) => ({ name: file.name, size: file.size })),
 		outputTruncated: record.outputTruncated ?? false,
-		warnings: record.warnings ?? []
+		warnings: record.warnings ?? [],
+		// Left out, not null: a run with neither writes the file it always did.
+		coverage: record.coverage,
+		tests: record.tests
 	};
 	return `${JSON.stringify(json, null, 2)}\n`;
 }

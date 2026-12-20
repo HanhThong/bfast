@@ -16,12 +16,15 @@
 import { buildTree, collectTestCases, findNode } from '../data/ticketTree';
 import { testsConfigured } from '../settings/testsSettings';
 import {
+	inScope,
+	settledLane,
 	summarySentence,
 	type TestBatchProgress,
 	type TestBatchSnapshot,
 	type TestLane,
 	type TestLogLine,
-	type TestRunSummary
+	type TestRunSummary,
+	type TestScope
 } from './testReport';
 import { runTests, type TestRunDeps } from './testRunner';
 import { errorMessage } from '../platform/errors';
@@ -39,9 +42,10 @@ export type TestBatchListener = (root: string, event: TestBatchProgress) => void
 export interface TestBatches {
 	/**
 	 * Starts a batch for `root`, or says why not. `completed` resolves to the
-	 * summary — `undefined` when the runner threw — after the `done` event.
+	 * summary — `undefined` when the runner threw — after the `done` event. One
+	 * batch per root at a time, whatever each one's `scope`.
 	 */
-	start(root: string): Promise<TestBatchStart>;
+	start(root: string, scope?: TestScope): Promise<TestBatchStart>;
 	/** Safe before the first spawn (remembered and spent on the cancel handle) and after the end. */
 	cancel(root: string): void;
 	/** The root of the batch `id` is in — as its root, or as one of its test cases. */
@@ -123,12 +127,8 @@ export function createTestBatches(deps: Omit<TestRunDeps, 'onProgress'>): TestBa
 			}
 			case 'result': {
 				flush(batch, event.result.ticket.id);
-				const lane = batch.lanes.get(event.result.ticket.id);
-				batch.lanes.set(event.result.ticket.id, {
-					...lane,
-					status: event.result.outcome,
-					...(event.result.message ? { note: event.result.message } : {})
-				});
+				const { id } = event.result.ticket;
+				batch.lanes.set(id, settledLane(batch.lanes.get(id), event.result));
 				break;
 			}
 			case 'done':
@@ -139,7 +139,7 @@ export function createTestBatches(deps: Omit<TestRunDeps, 'onProgress'>): TestBa
 		}
 	};
 
-	const run = async (batch: Batch): Promise<TestRunSummary | undefined> => {
+	const run = async (batch: Batch, scope: TestScope | undefined): Promise<TestRunSummary | undefined> => {
 		let summary: TestRunSummary | undefined;
 		let message: string;
 		try {
@@ -161,7 +161,8 @@ export function createTestBatches(deps: Omit<TestRunDeps, 'onProgress'>): TestBa
 							cancel();
 						}
 					}
-				}
+				},
+				scope
 			);
 			message = summarySentence(batch.root, summary);
 		} catch (error) {
@@ -180,7 +181,7 @@ export function createTestBatches(deps: Omit<TestRunDeps, 'onProgress'>): TestBa
 	};
 
 	return {
-		async start(root) {
+		async start(root, scope) {
 			if (!testsConfigured(deps.settings())) {
 				return { kind: 'refused', reason: 'unconfigured', message: UNCONFIGURED_MESSAGE };
 			}
@@ -216,7 +217,9 @@ export function createTestBatches(deps: Omit<TestRunDeps, 'onProgress'>): TestBa
 						message: `Ticket ${root} is no longer in the tracker folder.`
 					};
 				}
-				const ids = collectTestCases(node).map((ticket) => ticket.id);
+				const ids = collectTestCases(node)
+					.filter((ticket) => inScope(ticket, scope))
+					.map((ticket) => ticket.id);
 				for (const other of batches.values()) {
 					if (other === batch) {
 						continue;
@@ -241,7 +244,7 @@ export function createTestBatches(deps: Omit<TestRunDeps, 'onProgress'>): TestBa
 				};
 			}
 
-			return { kind: 'started', completed: run(batch) };
+			return { kind: 'started', completed: run(batch, scope) };
 		},
 
 		cancel(root) {

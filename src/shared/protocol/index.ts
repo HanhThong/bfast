@@ -6,7 +6,7 @@
 // settings form post a board's message as far as the compiler could tell, and
 // made every panel's handler skip the others' cases by convention.
 //
-//   board          ticket + ai + tests + design   (`BoardToHost` / `HostToBoard`)
+//   board          ticket + ai + tests + services + design   (`BoardToHost` / `HostToBoard`)
 //   settings form  settings
 //   generate tab   generate
 //   scan tab       scan
@@ -21,6 +21,7 @@ import type { ContainerLogToHost, HostToContainerLog } from './containerLog';
 import type { DesignToHost, HostToDesign } from './design';
 import type { GenerateToHost, HostToGenerate } from './generate';
 import type { HostToScan, ScanToHost } from './scan';
+import type { HostToServices, ServicesToHost } from './services';
 import type { HostToSettings, SettingsToHost } from './settings';
 import type { HostToTests, TestsToHost } from './tests';
 import type { HostToTicket, TicketToHost } from './ticket';
@@ -30,15 +31,21 @@ export * from './containerLog';
 export * from './design';
 export * from './generate';
 export * from './scan';
+export * from './services';
 export * from './settings';
 export * from './tests';
 export * from './ticket';
 
 /** Everything a board's webview sends: its ticket, the assistant, the Tests tab, the design tabs. */
-export type BoardToHost = TicketToHost | AiToHost | TestsToHost | DesignToHost;
+export type BoardToHost = TicketToHost | AiToHost | TestsToHost | ServicesToHost | DesignToHost;
 
 /** Everything a board's webview is sent. */
-export type HostToBoard = HostToTicket | HostToAi | HostToTests | HostToDesign;
+export type HostToBoard =
+	| HostToTicket
+	| HostToAi
+	| HostToTests
+	| HostToServices
+	| HostToDesign;
 
 /** Any message any webview sends. Prefer the document's own union. */
 export type WebviewToExtension =

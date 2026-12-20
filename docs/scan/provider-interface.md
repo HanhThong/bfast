@@ -81,6 +81,12 @@ interface ScanProvider {
    *  tool's, and the runner must not learn them. */
   readProjectIdentity?(directory: string): Promise<ScanProjectIdentity | undefined>;
 
+  /** Whose coverage reports a scan of `directory` would use, under `property`:
+   *  BFAST's (`'bfast'`), or ones the project names itself (`'project-file'`,
+   *  `'settings'`, `'command'`). Optional: a tool that shows no coverage omits
+   *  it and is never handed `ScanRequest.coverage`. */
+  coverageSource?(directory: string, property: string): Promise<ScanCoverageSource>;
+
   /** The server half, when the tool has one. Absent means scanner-only. */
   readonly server?: ScanServerLifecycle;
 

@@ -9,6 +9,7 @@ import { pollWhileVisible } from '../host/pollWhileVisible';
 import { registerRevivable } from '../host/revivable';
 import type { McpActionReport } from '../mcp/mcpTools';
 import { ScanPanel } from '../scan/scanPanel';
+import type { ScanCoverageAccess } from '../scan/scanCoverage';
 import { bfastScanContext, type ScanContext } from '../scan/scanContext';
 import { configuredScanProvider } from '../scan/scanRegistry';
 import type { ScanTargetRef } from '../scan/scanReport';
@@ -35,6 +36,8 @@ export interface ScanModuleDeps {
 	 * `scanRunner` never learns environments exist.
 	 */
 	resolveDirectory: (ticketId: string) => Promise<string | undefined>;
+	/** The project's merged test coverage, for a scan of the workspace itself. */
+	coverage: ScanCoverageAccess;
 }
 
 export interface ScanModule extends FeatureModule {
@@ -78,6 +81,7 @@ export function activateScan(core: CoreServices, deps: ScanModuleDeps): ScanModu
 		workspaceRoot: () => workspace.root(),
 		workspaceName: () => workspace.name(),
 		resolveDirectory: deps.resolveDirectory,
+		coverage: deps.coverage,
 		output,
 		refresh: () => tree.refresh(),
 		...credentialDialogs(context)

@@ -84,6 +84,7 @@ const TEST_KEYS = {
 	concurrency: true,
 	idleTimeout: true,
 	coverage: true,
+	coverageProperty: true,
 	services: true
 } satisfies Record<keyof TestsSettings, true>;
 

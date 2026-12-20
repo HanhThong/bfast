@@ -14,7 +14,7 @@
 // handling are identical for both — "you cannot start someone else's server"
 // becomes a message rather than a missing code path.
 
-import { access, copyFile, mkdir, readFile, rm, stat } from 'fs/promises';
+import { access, copyFile, mkdir, readFile, rm, stat, writeFile } from 'fs/promises';
 import * as path from 'path';
 import { runProcess, ProcessError, type ProcessRunner, type RunningProcess } from '../../platform/runProcess';
 import { shellCommand } from '../../platform/shellCommand';
@@ -52,6 +52,7 @@ import {
 	ScanCancelledError,
 	ScanError,
 	type ScanAvailability,
+	type ScanCoverageSource,
 	type ScanCredentials,
 	type ScanEndpoint,
 	type ScanOperation,
@@ -64,6 +65,7 @@ import {
 	type ServerHealth
 } from '../scanProvider';
 import {
+	COVERAGE_REPORT_NAME,
 	DOCKER_EXECUTABLE,
 	composeVersionArgs,
 	describeCommand,
@@ -101,6 +103,8 @@ const RECOMMENDED_MAX_MAP_COUNT = 524_288;
 const SCANNER_CACHE_DIR = 'scanner-cache';
 /** Where the scanner's `.scannerwork` lands in `docker` mode — never the repository. */
 const SCANNER_WORK_DIR = 'scannerwork';
+/** Where the coverage made for a scan is written, for the scanner to read. */
+const SCANNER_COVERAGE_DIR = 'scanner-coverage';
 
 export interface SonarQubeProviderDeps {
 	context: ScanContext;
@@ -170,6 +174,18 @@ export class SonarQubeProvider implements ScanProvider {
 	async readProjectIdentity(directory: string): Promise<ScanProjectIdentity | undefined> {
 		const properties = await readSonarProjectProperties(directory);
 		return properties === undefined ? undefined : projectIdentityOf(properties);
+	}
+
+	/** A `-D` of BFAST's would override the project's file, so the file is asked first. */
+	async coverageSource(directory: string, property: string): Promise<ScanCoverageSource> {
+		if (scannerMode(this.settings) === 'command') {
+			return 'command';
+		}
+		if (scanProperties(this.settings).some((candidate) => candidate.key === property)) {
+			return 'settings';
+		}
+		const inFile = await readSonarProjectProperties(directory);
+		return inFile && property in inFile ? 'project-file' : 'bfast';
 	}
 
 	scan(request: ScanRequest, onProgress?: ScanProgressListener): ScanOperation<ScanReport> {
@@ -442,6 +458,13 @@ export class SonarQubeProvider implements ScanProvider {
 		const taskFile = path.join(workDir, REPORT_TASK_NAME);
 		await rm(taskFile, { force: true });
 
+		// Rewritten for every scan that has one; a scan without is not shown the last.
+		const coverageDir = path.join(home, SCANNER_COVERAGE_DIR);
+		if (request.coverage) {
+			await mkdir(coverageDir, { recursive: true });
+			await writeFile(path.join(coverageDir, COVERAGE_REPORT_NAME), request.coverage.lcov);
+		}
+
 		const args = scannerDockerArgs({
 			image,
 			directory,
@@ -454,6 +477,9 @@ export class SonarQubeProvider implements ScanProvider {
 			...(settings?.sources ? { sources: settings.sources } : {}),
 			...(settings?.exclusions ? { exclusions: settings.exclusions } : {}),
 			properties: scanProperties(settings),
+			...(request.coverage
+				? { coverage: { folder: coverageDir, property: request.coverage.property } }
+				: {}),
 			scmDisabled,
 			fileProperties,
 			platform: this.platform,

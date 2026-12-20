@@ -193,6 +193,10 @@ duplication, lines), and the issues worst-first — severity, rule, `file:line`,
 Clicking an issue opens that file at that line. The list is capped at 300 and says so; it
 is for triage, and **Open in SonarQube** is the complete view.
 
+The setup screen also says what the analysis will be told of the **test coverage** — BFAST's merged
+report and how many files it holds, the project's own reports, or none and why. Only a scan of the
+workspace is given any; [docs/tests/services.md](../tests/services.md#sonarqube) has the rules.
+
 A measure with no data shows `—`, never `0`: a project with no tests reporting "0%
 coverage" would be a lie.
 

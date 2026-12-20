@@ -82,7 +82,8 @@ export type TicketToHost =
 			id: string;
 			uri: string;
 	  }
-	| { type: 'openTicket'; id: string }
+	/** `tab` is the tab to land on; without one the board opens as it was left. */
+	| { type: 'openTicket'; id: string; tab?: 'tests' }
 	/**
 	 * "Link ticket": the host asks which relation and which ticket in two quick
 	 * picks — a searchable list of every ticket is VS Code's to draw, not the
@@ -127,6 +128,8 @@ export type HostToTicket =
 			designStyles?: DesignStyle[];
 	  }
 	| { type: 'ticketError'; id: string; message: string }
+	/** The board was opened to show this tab — a link on another board's Tests tab. */
+	| { type: 'showTab'; tab: 'tests' }
 	| {
 			type: 'imageInserted';
 			requestId: string;

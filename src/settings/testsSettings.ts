@@ -27,6 +27,7 @@ import {
 	substituteCommand as substituteTemplate,
 	unknownPlaceholders as unknownTemplatePlaceholders
 } from './commandTemplate';
+import { isReservedProperty } from './scanSettings';
 
 export interface TestsSettings {
 	/**
@@ -91,6 +92,12 @@ export interface TestsSettings {
 	 */
 	coverage?: string;
 	/**
+	 * The analysis property a scan of the workspace hands the merged coverage
+	 * under, for a language whose plugin reads lcov by another name. Absent means
+	 * `DEFAULT_COVERAGE_PROPERTY`.
+	 */
+	coverageProperty?: string;
+	/**
 	 * The repository's services: each a folder with its own unit and e2e
 	 * suites, and the target a test case's `service:` names.
 	 * See `testServices.ts` and docs/tests/services.md.
@@ -113,6 +120,9 @@ export const EVIDENCE_COMMAND_PLACEHOLDERS: readonly string[] = ['file'];
  * placeholder and must not drag a `vscode` module across.
  */
 export const DEFAULT_TEST_RESULTS_FOLDER = '.bfast/test-results';
+
+/** JavaScript and TypeScript, which is what most lcov comes from. */
+export const DEFAULT_COVERAGE_PROPERTY = 'sonar.javascript.lcov.reportPaths';
 
 export const MIN_TEST_CONCURRENCY = 1;
 export const MAX_TEST_CONCURRENCY = 8;
@@ -154,6 +164,7 @@ export function parseTestsSettings(raw: unknown): TestsSettings | undefined {
 		...optionalConcurrency(source.concurrency),
 		...optionalIdleTimeout(source.idleTimeout),
 		...optionalPath('coverage', source.coverage),
+		...optionalText('coverageProperty', source.coverageProperty),
 		...optionalServices(source.services)
 	};
 
@@ -199,6 +210,12 @@ export function validateTestsSettings(
 		const error = validateCwdPath(tests.coverage);
 		if (error) {
 			return error.replace('working directory', 'project coverage file');
+		}
+	}
+	if (tests?.coverageProperty !== undefined && tests.coverageProperty.trim().length > 0) {
+		const error = coveragePropertyError(tests.coverageProperty);
+		if (error) {
+			return error;
 		}
 	}
 	{
@@ -450,6 +467,29 @@ function optionalServices(value: unknown): { services?: TestService[] } {
 export function testsCoverage(tests: TestsSettings | undefined): string | undefined {
 	const file = tests?.coverage === undefined ? undefined : normalizeRelativePath(tests.coverage);
 	return file !== undefined && file.length > 0 ? file : undefined;
+}
+
+/** The analysis property a scan sends the merged coverage under. */
+export function testsCoverageProperty(tests: TestsSettings | undefined): string {
+	const property = usableText(tests?.coverageProperty);
+	return property !== undefined && coveragePropertyError(property) === undefined
+		? property
+		: DEFAULT_COVERAGE_PROPERTY;
+}
+
+/**
+ * Why a property name cannot be used. It becomes a `-D` of the scanner's, so it
+ * is held to what `scan.properties` is: nothing that reads like a credential,
+ * and nothing BFAST sets itself.
+ */
+function coveragePropertyError(property: string): string | undefined {
+	const name = property.trim();
+	if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) {
+		return 'The coverage property must be a single property name, such as sonar.rust.lcov.reportPaths.';
+	}
+	return isReservedProperty(name)
+		? `“${name}” cannot be the coverage property: BFAST sets it itself, or it looks like a credential.`
+		: undefined;
 }
 
 function isTraceFrameSource(value: unknown): value is TraceFrameSource {

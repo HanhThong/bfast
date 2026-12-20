@@ -14,7 +14,8 @@ with videos and traces, SonarQube scans, a hand-off to your coding agent, and an
 
 **Documentation:** [bfast.hanhthong.me](https://bfast.hanhthong.me/) — installation, a quick start,
 a guide per feature and the settings reference. To see every feature already set up, open the
-example project, [Quick Quiz](https://github.com/HanhThong/bfast-demo-quiz).
+example project, [Quick Quiz](https://github.com/HanhThong/bfast-demo-quiz). To start your own app,
+use the [React and NestJS starter](https://github.com/HanhThong/bfast-react-nestjs-boilerplate).
 
 ## Install
 
@@ -91,14 +92,21 @@ Right-click any ticket to run every test case under it with your own test comman
 filed with its output, video and Playwright trace — played and browsed right on the board's
 **Tests** tab — and a verdict that moves a test case marks it done or blocked.
 
-![The Tests tab: two of three test cases passed, the run log, and the recorded run of the selected test](web-docs/static/img/screens/tests-tab.png)
+In a repository with several services, the tab has one for the **project** and one per **service**,
+where the service's whole **unit** or **e2e suite** runs after the compose services it needs are up —
+from there or with **BFAST: Run Service Tests…**. A suite that writes a JUnit report has every test in
+it listed, with its own run history, and one that writes lcov its **coverage**.
+
+![The API tab of a story: its unit suite's 115 tests by folder, the run history, the coverage and the output](web-docs/static/img/screens/tests-services.png)
+
+![The Tests tab of a story: one of two test cases failed, with its run history, video and trace](web-docs/static/img/screens/tests-tab.png)
 
 ### Code Quality
 
 SonarQube, either deployed for you (BFAST runs the container and provisions its own password and
 tokens) or an instance you already have. Right-click an environment → **Run Scan**: the quality
 gate, the measures and the issues open in a tab, and the verdict is recorded in the ticket's
-history.
+history. **Scan Workspace** also sends SonarQube the coverage your test suites measured.
 
 ![A scan's results: the quality gate, the measures and the issues, each linked to its line](web-docs/static/img/screens/scan-results.png)
 
@@ -150,7 +158,8 @@ discard a change made in another tab or pulled in from git.
 - For Implement: the [Claude Code](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code)
   VS Code extension (`implement.agent: claude-code`), or the `claude` CLI on your terminal's
   `PATH` (`claude-code-cli`) — the prompt is handed over, never run by BFAST.
-- For environments: `git` and `docker` (Compose v2).
+- For environments, and for a service's e2e tests that need compose services: `git` and `docker`
+  (Compose v2).
 - For code scanning: `docker` (Compose v2). On Linux, SonarQube's Elasticsearch also needs
   `vm.max_map_count` raised — BFAST checks before deploying and gives you the command. An
   external SonarQube needs neither.
@@ -174,10 +183,13 @@ with the **Init settings** button the sidebar shows until the file exists.
 | `environments.*` | Provider, stack command and the port variables your stack reads. |
 | `tests.command` | Shell line run once per test case by **Run Tests**, `{{id}}` substituted. Each run is filed in the results folder and shown on the ticket's board's **Tests** tab; only a verdict that moves the status touches the ticket. |
 | `tests.cwd` | Working directory for test runs, relative to the workspace. |
-| `tests.resultsFolder` | Where runs are filed, relative to the workspace and outside the tracker: `<folder>/<test case id>/<runId>/`. Default `.bfast/test-results`. |
+| `tests.resultsFolder` | Where runs are filed, relative to the workspace and outside the tracker: `<folder>/<test case id>/<runId>/`, and `<folder>/services/<id>/<unit or e2e>/<runId>/` for a service's suite. Default `.bfast/test-results`. |
 | `tests.evidence` | Glob for what the test tool left behind for one test case (`e2e/evidence/**/{{id}}.*`), copied into that test case's run folder — a video plays inline on the board. |
 | `tests.evidenceCommand` | Shell line the board's **Open** runs for an evidence file it cannot show, such as a Playwright trace; `{{file}}` arrives quoted. |
-| `tests.concurrency` | How many test commands run at once. Default 1. |
+| `tests.services` | The repository's services: a folder each, a unit and an e2e suite with the coverage and test report each writes, the command for one test case, and the compose services the e2e tests need. |
+| `tests.coverage` | lcov file the test command writes. A service's suites name their own. All are merged into one report for a scan. |
+| `tests.coverageProperty` | The property a scan sends that coverage under. Default `sonar.javascript.lcov.reportPaths`. |
+| `tests.concurrency` | How many test commands and suites run at once. Default 1. |
 | `tests.idleTimeout` | Seconds of silence before a run is stopped. Default 300. |
 | `scan.mode` | `auto` (BFAST deploys SonarQube) or `external` (one you already have). |
 | `scan.hostUrl`, `scan.organization` | The external instance, and its organization on SonarQube Cloud. |

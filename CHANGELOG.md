@@ -6,6 +6,81 @@ All notable changes to BFAST are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0]
+
+### Added
+
+- **The Tests tab has a tab for the project and one per service.** **Project** holds the test cases that
+  run with your test command. A service's tab holds its **Unit** suite and its **E2E** tests: this
+  ticket's test cases, or the whole suite. Every board has the same ones, and each tab shows how many
+  tests failed there. Without services in the settings there is one list, as before.
+- **Run a service's whole unit or e2e suite** from its tab, or with **BFAST: Run Service Tests…** in the
+  Command Palette with no board open. Until now the settings form took these commands and nothing ran
+  them. A suite changes no ticket.
+- **Every test in a suite is listed**, by folder and file, with the ones that failed first, a search, the
+  error, a link to the line, and which earlier runs it failed in. Your test tool has to write a JUnit XML
+  report, and the new **Test report** field of the suite (`unit.report`, `e2e.report`) names it:
+  [how to set it up](https://bfast.hanhthong.me/docs/guides/run-tests/#list-every-test). A suite without
+  one shows its result and output.
+- **Run history for everything.** A test case picked on an epic's or a story's board shows all its runs,
+  not only the latest, and a suite shows its last 30.
+- **A test case's steps** are listed on its own board when the run kept a Playwright trace. A failed run
+  opens on the step that failed, with its error and the page at that moment.
+- **Run one tab's test cases, or a single one**, from an epic's, a story's or a criterion's board.
+- Before an e2e suite, BFAST brings the service's compose services up in the Master environment.
+  With no Master environment it says so at once, and the command offers to create one. A suite that
+  was stopped or could not start says why, with the last recorded run still shown.
+- **Coverage.** BFAST now reads the lcov file a suite or the test command writes, and a suite shows its
+  own line and branch figures. Everything is also merged into one report for the project, in the results
+  folder. Reports of different ages are added up only where the source has not changed in between.
+  Your test tool has to write lcov, which Vitest does not by default:
+  [how to set it up](https://bfast.hanhthong.me/docs/guides/run-tests/#see-the-coverage).
+- **Scan Workspace sends that coverage to SonarQube**, and the scan tab says beforehand what it
+  will send. Nothing is sent when the project already names its own reports, when you scan with your
+  own command, or for a ticket's environment. A file edited since its tests ran is left out, and
+  SonarQube shows it as not covered until they run again.
+- A setting for it: **Coverage property for SonarQube** (`tests.coverageProperty`), for a language
+  other than JavaScript or TypeScript whose analyzer reads lcov. The MCP `update_test_settings` tool
+  takes it too.
+- The settings form warns about a `{{token}}` in a suite command, which takes none.
+- Documentation: the new Tests tab, running a service's suite, listing its tests, reading the coverage
+  and sending it to SonarQube, with new troubleshooting entries for a suite that times out, lists no
+  tests or shows no coverage.
+- Documentation: a new **Starter project** page (Getting started), from opening the
+  [React and NestJS starter](https://github.com/HanhThong/bfast-react-nestjs-boilerplate) to running its
+  tests on every tab. The Quick Quiz example now lists each suite's tests too.
+
+### Changed
+
+- On a test case's board, the **Service** picker is gone: open the service's tab and click **Run it in …
+  instead**. A test case's output is shown without opening a block first, and its steps are read from the
+  trace as the tab opens.
+- Links between a story's and a test case's **Tests** tabs open the other board on its **Tests** tab.
+- **A quality gate with a coverage condition may give another verdict** on the first workspace scan
+  that carries coverage.
+- **Project e2e coverage** (`tests.coverage`) was saved and never read. It is now read after each
+  test case with no service, and a passed run that wrote no such file carries a warning. Clear the
+  field if your test command writes no lcov.
+- The results folder has two new folders: `services/`, with the suites' runs, and `coverage/`, with
+  the merged report, which ignores itself in git. A run that wrote coverage also holds
+  `coverage.lcov` and `coverage.json`, and one with a test report `tests.json`.
+- Suites and test cases share **Tests at once**. At its default of 1, a long e2e suite holds back
+  other test runs until it ends.
+- While a test run brings compose services up, the Master environment shows as starting, and its
+  Start and Stop are not offered.
+- A service id can no longer be a name Windows reserves, such as `aux` or `con`, because it now
+  names a results folder. A settings file that has one still opens, with the error on the form.
+
+### Fixed
+
+- **Stop** turned blue while the mouse was over it.
+- Stop was lost when pressed while a test run was about to bring compose services up, and
+  `docker compose up` ran to its end.
+- Two test runs could bring compose services up at the same time, or in the middle of a Start or
+  Stop of the Master environment. They now wait for each other.
+- A stopped test run that was waiting for another one did not end until that one finished. It now
+  ends at once.
+
 ## [0.2.1]
 
 ### Fixed

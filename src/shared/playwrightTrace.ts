@@ -869,6 +869,10 @@ export function buildTraceReport(contexts: TraceContext[]): TraceReport {
 				if (step.title && call.title === readableCall(call.class, call.method)) {
 					call.title = step.title;
 				}
+				// The runner writes the locator as the test has it; the call, a selector.
+				if (step.params.locator !== undefined) {
+					call.params = { ...call.params, locator: step.params.locator };
+				}
 				folded.set(step.callId, call.callId);
 				continue;
 			}
@@ -1247,8 +1251,59 @@ export function formatTraceDuration(ms: number): string {
 	return `${minutes}m ${String(seconds).padStart(2, '0')}s`;
 }
 
-/** The one param worth a row's width: the selector, the url, the key… */
+/**
+ * What the test itself did: its actions without the runner's hooks, the fixtures
+ * set up inside them and the files it attached — unless one of those is what failed. A trace with
+ * no runner in it is all actions.
+ */
+export function testSteps(report: TraceReport): TraceAction[] {
+	const byId = new Map(report.actions.map((action) => [action.callId, action] as const));
+	const isHook = (action: TraceAction | undefined): boolean => {
+		const seen = new Set<TraceAction>();
+		for (let at = action; at && !seen.has(at); at = byId.get(at.parentId ?? '')) {
+			if (at.method === 'hook') {
+				return true;
+			}
+			seen.add(at);
+		}
+		return false;
+	};
+	return report.actions.filter(
+		(action) => action.error !== undefined || (action.method !== 'test.attach' && !isHook(action))
+	);
+}
+
+/**
+ * The page as a step left it: the last frame before the next one began, since
+ * the recording runs a little behind the test. After the last step, the last
+ * frame there is.
+ */
+export function stepFrame(
+	report: TraceReport,
+	steps: readonly TraceAction[],
+	step: TraceAction
+): TraceFrame | undefined {
+	const page = pageFor(report, step);
+	const next = steps.slice(steps.indexOf(step) + 1).find(({ depth }) => depth <= step.depth);
+	return page && (lastFrameAtOrBefore(page.frames, next?.startTime ?? Number.POSITIVE_INFINITY) ?? page.frames[0]);
+}
+
+/** `getByRole('button', { name: 'Sign in' })` → `button “Sign in”`; anything less plain stays as it is. */
+export function readableLocator(locator: string): string {
+	const role = /^getByRole\('([\w-]+)', \{ name: '((?:[^'\\]|\\.)*)'(?:, exact: true)? \}\)$/.exec(locator);
+	if (role) {
+		return `${role[1]} “${role[2].replace(/\\(.)/g, '$1')}”`;
+	}
+	const text =
+		/^getBy(?:Label|Text|Placeholder|AltText|Title|TestId)\('((?:[^'\\]|\\.)*)'(?:, \{ exact: true \})?\)$/.exec(locator);
+	return text ? `“${text[1].replace(/\\(.)/g, '$1')}”` : locator;
+}
+
+/** The one param worth a row's width: the locator, the url, the key… */
 export function actionDetail(action: TraceAction): string | undefined {
+	if (action.params.locator) {
+		return readableLocator(action.params.locator);
+	}
 	for (const key of ['selector', 'url', 'key', 'text', 'value', 'expression', 'name', 'expected', 'path']) {
 		const value = action.params[key];
 		if (value !== undefined && value !== '') {

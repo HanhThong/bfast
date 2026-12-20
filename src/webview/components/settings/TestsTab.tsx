@@ -1,6 +1,7 @@
 // Run Tests: the command template, where it runs, evidence and limits.
 
 import {
+	DEFAULT_COVERAGE_PROPERTY,
 	DEFAULT_TEST_RESULTS_FOLDER,
 	DEFAULT_TEST_CONCURRENCY,
 	DEFAULT_TEST_IDLE_SECONDS,
@@ -248,8 +249,31 @@ export function TestsTab({ form, hidden }: { form: SettingsFormState; hidden: bo
 						onChange={(event) => updateTests({ coverage: event.target.value || undefined })}
 					/>
 					<p className="settings-hint">
-						An lcov file the test command above writes, relative to the working directory — one of
-						the sources of the project’s merged coverage.
+						An lcov file the test command above writes, relative to the working directory. Taken
+						after each test case, and merged with the services’ into the report <b>Scan Workspace</b>
+						sends to SonarQube.
+					</p>
+				</div>
+
+				<div className="settings-field">
+					<label className="settings-label" htmlFor="testsCoverageProperty">
+						Coverage property for SonarQube
+					</label>
+					<input
+						id="testsCoverageProperty"
+						className="settings-input"
+						type="text"
+						spellCheck={false}
+						value={settings.tests?.coverageProperty ?? ''}
+						placeholder={DEFAULT_COVERAGE_PROPERTY}
+						onChange={(event) =>
+							updateTests({ coverageProperty: event.target.value || undefined })
+						}
+					/>
+					<p className="settings-hint">
+						<b>Scan Workspace</b> sends the merged coverage under this name, unless the project
+						already names its own reports. Change it for a language other than JavaScript or
+						TypeScript whose analyzer reads lcov.
 					</p>
 				</div>
 

@@ -497,6 +497,39 @@ export class EnvironmentStore {
 	}
 
 	/**
+	 * Runs `work` in the environment's queue: after whatever is ahead of it, and
+	 * with nothing beside it — how a test run brings some of the stack's services
+	 * up without racing a Start, a Stop or another run doing the same.
+	 *
+	 * The environment shows as `starting` meanwhile, so its own Start and Stop
+	 * are not offered. What `work` does is the **caller's** to report: a failure
+	 * or a cancel leaves the environment's status as it was, since a test run
+	 * that could not get its services up says nothing about a stack somebody else
+	 * started. The descriptor is read when the turn comes, not when it was asked
+	 * for, and a missing environment rejects with `not-configured`.
+	 */
+	runExclusive<T>(
+		id: string,
+		work: (
+			env: EnvironmentDescriptor,
+			track: (child: { cancel(reason?: string): void }) => void
+		) => Promise<T>,
+		signal?: AbortSignal
+	): Promise<T> {
+		return this.enqueue(
+			id,
+			'starting',
+			async (op) => {
+				const descriptor = await this.descriptorFor(id);
+				op.throwIfCancelled();
+				return work(descriptor, (child) => op.track(child));
+			},
+			signal,
+			'caller'
+		);
+	}
+
+	/**
 	 * Whether a restart of `container` (the reference it was asked with) is
 	 * queued or running for the environment — so a client that asks twice is
 	 * told, rather than having the container bounced a second time.
@@ -699,7 +732,9 @@ export class EnvironmentStore {
 		id: string,
 		status: EnvironmentStatus,
 		work: (op: LiveOperation) => Promise<T>,
-		cancellation?: RestartCancellation
+		cancellation?: RestartCancellation,
+		/** Whose the outcome is: the environment's status follows it, or the caller reports it. */
+		outcome: 'environment' | 'caller' = 'environment'
 	): Promise<T> {
 		// The operation exists from the moment it is queued, so a cancel aimed
 		// at it lands even before its turn comes.
@@ -734,7 +769,7 @@ export class EnvironmentStore {
 		// The count comes down inside `finally`, which settles **before** the
 		// caller's `await` resumes — so "not busy" is never observed early.
 		const run = previous
-			.then(() => this.perform(id, status, work, op))
+			.then(() => this.perform(id, status, work, op, outcome))
 			.finally(() => {
 				const left = (this.active.get(id) ?? 1) - 1;
 				if (left <= 0) {
@@ -753,7 +788,8 @@ export class EnvironmentStore {
 		id: string,
 		status: EnvironmentStatus,
 		work: (op: LiveOperation) => Promise<T>,
-		op: LiveOperation
+		op: LiveOperation,
+		outcome: 'environment' | 'caller'
 	): Promise<T> {
 		this.opStatus.set(id, status);
 		this.fireChange();
@@ -766,7 +802,9 @@ export class EnvironmentStore {
 			op.throwIfCancelled();
 			op.begun = true;
 			const result = await work(op);
-			this.lastError.delete(id);
+			if (outcome === 'environment') {
+				this.lastError.delete(id);
+			}
 			return result;
 		} catch (error) {
 			// A cancelled operation leaves `error` too: a half-done start is not a
@@ -776,7 +814,7 @@ export class EnvironmentStore {
 			// Nor does a restart dropped before its turn came: it ran nothing.
 			const refused = error instanceof EnvironmentError && error.code === 'not-found';
 			const droppedUnrun = status === 'restarting' && !op.begun;
-			if (!refused && !droppedUnrun) {
+			if (outcome === 'environment' && !refused && !droppedUnrun) {
 				this.lastError.set(id, errorMessage(error));
 			}
 			throw error;

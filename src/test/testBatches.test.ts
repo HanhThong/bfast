@@ -96,6 +96,27 @@ suite('Test batches', () => {
 		assert.strictEqual(under.batchFor('EP-1'), undefined, 'gone once done');
 	});
 
+	test('a scope runs only the test cases of one service, or only the project’s', async () => {
+		await store.setService('TC-1.1.1.1', 'api');
+		const scoped = async (service: string | null) => {
+			const under = batches(new FakeProcessRunner());
+			const events = collect(under);
+			const started = await under.start('EP-1', { service });
+			assert.ok(started.kind === 'started');
+			assert.strictEqual(
+				under.batchFor(service === null ? 'TC-1.1.1.1' : 'TC-1.1.1'),
+				undefined,
+				'what is out of scope is free to run elsewhere'
+			);
+			await started.completed;
+			const scope = events[0].event;
+			assert.ok(scope.kind === 'scope');
+			return scope.testCases.map(({ id }) => id);
+		};
+		assert.deepStrictEqual(await scoped(null), ['TC-1.1.1']);
+		assert.deepStrictEqual(await scoped('api'), ['TC-1.1.1.1']);
+	});
+
 	test('a second start on a running root is refused; a disjoint root is not', async () => {
 		const fake = new FakeProcessRunner({ hangFrom: 0 });
 		const under = batches(fake);

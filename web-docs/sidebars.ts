@@ -14,6 +14,7 @@ const sidebars: SidebarsConfig = {
         'getting-started/quick-start',
         'getting-started/concepts',
         'getting-started/example-project',
+        'getting-started/starter-project',
       ],
     },
     {

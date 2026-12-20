@@ -54,13 +54,15 @@ export function activate(context: vscode.ExtensionContext) {
 		refresh: tracker.refresh,
 		reloadBoards,
 		// The master environment: its stack variables reach every test command,
-		// and a service's compose services are brought up in it.
-		findEnvironment: (id) => environments.store.find(id)
+		// and a service's compose services are brought up in it, in its queue.
+		environments: environments.store
 	});
 
 	const scan = activateScan(core, {
 		store: tracker.store,
-		resolveDirectory: async (ticketId) => (await environments.store.find(ticketId))?.worktreePath
+		resolveDirectory: async (ticketId) => (await environments.store.find(ticketId))?.worktreePath,
+		// What the tests covered, for SonarQube to show beside what it found.
+		coverage: tests.scanCoverage
 	});
 
 	const implement = activateImplement(core, { store: tracker.store, designs: tracker.designs });

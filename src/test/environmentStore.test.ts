@@ -859,6 +859,138 @@ suite('BFAST environment store', () => {
  * behind a fifteen-minute build, and neither changes anything there is a race
  * to lose. docs/environments/provider-interface.md says so; this holds it.
  */
+suite('BFAST environment queue, for a test run’s bring-up', () => {
+	setup(reset);
+	suiteTeardown(() => rm(SCRATCH, { recursive: true, force: true }));
+
+	/** A piece of work that settles only when the test says so. */
+	const held = () => {
+		let finish!: () => void;
+		let fail!: (error: Error) => void;
+		const done = new Promise<void>((resolve, reject) => {
+			finish = resolve;
+			fail = reject;
+		});
+		return { done, finish, fail };
+	};
+
+	test('two bring-ups run one after the other, and the environment reads starting meanwhile', async () => {
+		const { store } = makeStore();
+		await store.createMaster();
+		const first = held();
+		const order: string[] = [];
+
+		const one = store.runExclusive('master', async (env) => {
+			order.push(`first in ${env.projectName}`);
+			await first.done;
+		});
+		const two = store.runExclusive('master', async () => {
+			order.push('second');
+		});
+		await until(() => order.length > 0);
+		await settleTick();
+		assert.deepStrictEqual(order, [`first in ${MASTER_PROJECT}`], 'the second waits');
+		assert.strictEqual((await store.find('master'))?.status, 'starting');
+
+		first.finish();
+		await Promise.all([one, two]);
+		assert.deepStrictEqual(order, [`first in ${MASTER_PROJECT}`, 'second']);
+		assert.strictEqual((await store.find('master'))?.status, 'stopped');
+	});
+
+	test('a bring-up waits for a Start ahead of it, and a Stop waits for the bring-up', async () => {
+		const { store, provider } = makeStore({ hangFrom: 0 });
+		await store.createMaster();
+		const work = held();
+		let begun = false;
+
+		const started = store.start('master');
+		const up = store.runExclusive('master', async () => {
+			begun = true;
+			await work.done;
+		});
+		const stopped = store.stop('master');
+		await until(() => provider.operations.length === 1);
+		await settleTick();
+		assert.strictEqual(begun, false);
+
+		provider.hanging[0].resolveNow();
+		await started;
+		await until(() => begun);
+		assert.deepStrictEqual(provider.operations.map((operation) => operation.kind), ['start']);
+
+		work.finish();
+		await up;
+		await until(() => provider.operations.length === 2);
+		provider.hanging[1].resolveNow();
+		await stopped;
+	});
+
+	test('a failed or stopped bring-up is the caller’s, and leaves the status alone', async () => {
+		const { store } = makeStore();
+		await store.createMaster();
+
+		await assert.rejects(
+			store.runExclusive('master', async () => {
+				throw new Error('port is already allocated');
+			}),
+			/port is already allocated/
+		);
+		assert.strictEqual((await store.find('master'))?.status, 'stopped');
+
+		// Stopped while it runs: the child is reached through `track`.
+		const stop = new AbortController();
+		const work = held();
+		let began = false;
+		const up = store.runExclusive(
+			'master',
+			async (_env, track) => {
+				began = true;
+				track({ cancel: () => work.fail(new Error('killed')) });
+				await work.done;
+			},
+			stop.signal
+		);
+		await until(() => began);
+		stop.abort();
+		await assert.rejects(up, /killed/);
+		assert.strictEqual((await store.find('master'))?.status, 'stopped');
+	});
+
+	test('a bring-up stopped while it is queued answers at once and runs nothing', async () => {
+		const { store, provider } = makeStore({ hangFrom: 0 });
+		await store.createMaster();
+		const started = store.start('master');
+		const stop = new AbortController();
+		let ran = false;
+		const up = store.runExclusive(
+			'master',
+			async () => {
+				ran = true;
+			},
+			stop.signal
+		);
+		await until(() => provider.operations.length === 1);
+
+		stop.abort();
+		await assert.rejects(up, EnvironmentCancelledError);
+		assert.strictEqual(provider.cancelled, 0, 'the Start ahead of it is not touched');
+
+		provider.hanging[0].resolveNow();
+		await started;
+		await settleTick();
+		assert.strictEqual(ran, false);
+	});
+
+	test('a missing environment is refused as not-configured', async () => {
+		const { store } = makeStore();
+		await assert.rejects(
+			store.runExclusive('master', async () => undefined),
+			(error: unknown) => error instanceof EnvironmentError && error.code === 'not-configured'
+		);
+	});
+});
+
 suite('BFAST environment container reads', () => {
 	suiteTeardown(() => rm(SCRATCH, { recursive: true, force: true }));
 

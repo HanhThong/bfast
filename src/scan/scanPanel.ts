@@ -13,7 +13,8 @@
 
 import * as path from 'path';
 import * as vscode from 'vscode';
-import type { ScanServices } from './scanServices';
+import { planCoverage } from './scanCoverage';
+import { scanRunDeps, type ScanServices } from './scanServices';
 import { runScan } from './scanRunner';
 import { scanMode } from '../settings/scanSettings';
 import type { ScanPhase, ScanTargetRef } from './scanReport';
@@ -191,7 +192,7 @@ export class ScanPanel {
 		const availability = await this.services.provider.availability();
 		const server = await this.services.servers.get();
 
-		this.post({
+		const context: Extract<HostToScan, { type: 'scanContext' }> = {
 			type: 'scanContext',
 			target: this.target,
 			toolLabel: this.services.provider.label,
@@ -200,7 +201,19 @@ export class ScanPanel {
 			...(server.endpoint ? { serverUrl: server.endpoint.url } : {}),
 			available: availability.ok,
 			...(availability.message ? { unavailable: availability.message } : {})
-		});
+		};
+		this.post(context);
+
+		// Said a moment later rather than waited for: it reads the merged report
+		// and every source file in it.
+		const { plan } = await planCoverage(
+			this.services.coverage,
+			this.services.provider,
+			this.target
+		);
+		if (plan) {
+			this.post({ ...context, coverage: plan });
+		}
 	}
 
 	/**
@@ -239,15 +252,7 @@ export class ScanPanel {
 		try {
 			const result = await runScan(
 				{
-					provider: this.services.provider,
-					server: this.services.servers,
-					store: this.services.store,
-					settings: this.services.settings,
-					workspaceRoot: this.services.workspaceRoot,
-					workspaceName: this.services.workspaceName,
-					...(this.services.resolveDirectory
-						? { resolveDirectory: this.services.resolveDirectory }
-						: {}),
+					...scanRunDeps(this.services),
 					onProgress: (event) => {
 						if (event.kind === 'output') {
 							this.services.output.append(event.text);
