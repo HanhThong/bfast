@@ -6,6 +6,14 @@ All notable changes to BFAST are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1]
+
+### Changed
+
+- **BFAST is easier to find on the Marketplace.** Its description says what it does, it is listed under the
+  AI, Testing and Visualization categories, and it has keywords such as `project management`, `user story` and
+  `ai agent`.
+
 ## [0.4.0]
 
 🔴 **The security review and the security audit are experimental.** They are still being tested, so consider carefully
