@@ -7,6 +7,7 @@ import type { AiState, BoardMode, DesignState } from '../app';
 import { designTab, designTabId, type DetailTab } from '../vscodeApi';
 import { designOutput, resolveStyle, type DesignStyle } from '../../design/designDocument';
 import type { AiEditedTicket } from '../../shared/protocol';
+import type { EffortLevel } from '../../settings/models';
 import type { AiReview } from '../../shared/aiReview';
 import type { ImageSource } from '../imageInsert';
 import { AiPrompt } from './aiPrompt';
@@ -61,6 +62,9 @@ interface TicketDetailPaneProps {
 	/** This tab's model pick, and the workspace default it falls back to. */
 	aiModel?: string;
 	aiDefaultModel?: string;
+	/** The effort pick and its default, the same way. */
+	aiEffort?: EffortLevel;
+	aiDefaultEffort?: EffortLevel;
 	/**
 	 * The conversation the design document on screen could continue, when there
 	 * is one: its document id and when it last spoke. Never its session id — the
@@ -96,6 +100,7 @@ interface TicketDetailPaneProps {
 	onAiInstructionChange: (value: string) => void;
 	onAiAgentChange: (slug: string) => void;
 	onAiModelChange: (model: string | undefined) => void;
+	onAiEffortChange: (effort: EffortLevel | undefined) => void;
 	onAiContinueSessionChange: (value: boolean) => void;
 	onAiGenerate: () => void;
 	onAiCancel: () => void;
@@ -136,6 +141,8 @@ export function TicketDetailPane({
 	aiAgent,
 	aiModel,
 	aiDefaultModel,
+	aiEffort,
+	aiDefaultEffort,
 	aiPrevious,
 	aiContinueSession,
 	aiEdited,
@@ -160,6 +167,7 @@ export function TicketDetailPane({
 	onAiInstructionChange,
 	onAiAgentChange,
 	onAiModelChange,
+	onAiEffortChange,
 	onAiContinueSessionChange,
 	onAiGenerate,
 	onAiCancel
@@ -308,6 +316,8 @@ export function TicketDetailPane({
 						agent={aiAgent}
 						model={aiModel}
 						defaultModel={aiDefaultModel}
+						effort={aiEffort}
+						defaultEffort={aiDefaultEffort}
 						ticketType={ticket.type}
 						designStyle={openStyle?.id}
 						designPage={openStyle !== undefined && designOutput(openStyle) === 'html'}
@@ -319,6 +329,7 @@ export function TicketDetailPane({
 						continueSession={aiContinueSession}
 						onAgentChange={onAiAgentChange}
 						onModelChange={onAiModelChange}
+						onEffortChange={onAiEffortChange}
 						onContinueSessionChange={onAiContinueSessionChange}
 						onInstructionChange={onAiInstructionChange}
 						onGenerate={onAiGenerate}

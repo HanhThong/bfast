@@ -9,9 +9,12 @@ import { type ScanMode, type ScannerMode, type ScanToolId } from '../../../setti
 import { type TraceFrameSource } from '../../../shared/playwrightTrace';
 import { BfastSettings, DEFAULT_TRACKER_FOLDER } from '../../../settings/bfastSettings';
 import { channel } from '../../vscodeApi';
-import type { SettingsToHost, HostToSettings } from '../../../shared/protocol';
+import type { SettingsTabId, SettingsToHost, HostToSettings } from '../../../shared/protocol';
 
 export const { onMessage, postMessage } = channel<SettingsToHost, HostToSettings>();
+
+/** The element the form scrolls to when the sidebar opens it on the security audit. */
+export const AUDIT_SECTION_ID = 'settings-audit';
 
 /** A fresh form has no `ai` block at all, so every read of it is optional. */
 export const EMPTY: BfastSettings = { trackerFolder: DEFAULT_TRACKER_FOLDER, userName: '' };
@@ -29,15 +32,7 @@ export const TRACE_FRAME_SOURCE_LABEL: Record<TraceFrameSource, string> = {
 	screencast: 'screencast/ — trace format 9 and newer'
 };
 
-export type SettingsTab =
-	| 'general'
-	| 'ai'
-	| 'design'
-	| 'environments'
-	| 'tests'
-	| 'scan'
-	| 'implement'
-	| 'mcp';
+export type SettingsTab = SettingsTabId;
 
 export const MCP_REACH_LABEL: Record<McpReach, string> = {
 	local: 'This machine only (127.0.0.1)',

@@ -10,6 +10,9 @@ started from a ticket's environment, the verdict is recorded in that ticket's hi
 
 ![The scan results tab: quality gate Passed, the measures, and the issues, each with its file and rule](/img/screens/scan-results.png)
 
+The section's other tool looks for security holes, in one change or in the whole app. It is experimental: see
+[Security review](./security-review.mdx) and [Security audit](./security-audit.mdx).
+
 You can use a SonarQube that **BFAST deploys for you**, or **one you already have**.
 
 ## Step by step: deploy SonarQube and scan a story
@@ -192,7 +195,9 @@ Errors offer **Show Log**. An `unauthorized` error offers **Re-provision** or **
 ## The Code Quality section
 
 The title bar has **+** (**Deploy Scan Server**), the search icon (**Scan Workspace**) and
-**Refresh**. The section has one root row, the server, which expands into:
+**Refresh**. The section has two root rows: **Security**, described in
+[Security review](./security-review.mdx) and [Security audit](./security-audit.mdx), and the server,
+which expands into:
 
 ![The Code Quality section with the server, endpoint, credentials and a recent run](/img/screens/scan-section.png)
 

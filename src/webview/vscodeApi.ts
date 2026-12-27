@@ -1,4 +1,5 @@
 import type { TicketType } from '../data/types';
+import type { EffortLevel } from '../settings/models';
 import { hostWindows, isFromHost } from '../shared/messageSource';
 import type { ScanTargetRef } from '../scan/scanReport';
 
@@ -50,6 +51,8 @@ export interface BoardState {
 	 * a pick is one person's choice for one ticket. Absent means the setting.
 	 */
 	aiModel?: string;
+	/** And the effort they run at, the same way. */
+	aiEffort?: EffortLevel;
 }
 
 /**
@@ -63,6 +66,8 @@ export interface GenerateState {
 	childType?: TicketType;
 	/** The model the form picked, kept the way `BoardState.aiModel` is. */
 	model?: string;
+	/** The effort the form picked. */
+	effort?: EffortLevel;
 }
 
 /**
@@ -73,6 +78,19 @@ export interface GenerateState {
  */
 export interface ScanState {
 	scanTarget?: ScanTargetRef;
+}
+
+/**
+ * The security review tab's half: a ticket id, or `workspace`. The host reads
+ * that target's last finished review back from disk.
+ */
+export interface ReviewState {
+	reviewTarget?: string;
+}
+
+/** The security audit tab's half: which run it shows, or empty for the setup screen. */
+export interface AuditState {
+	auditRun?: string;
 }
 
 /**
@@ -96,7 +114,7 @@ export interface ContainerLogState {
  * tab then declares what it keeps, and adding another document does not widen
  * the others' contract.
  */
-type PanelState = BoardState & GenerateState & ScanState & ContainerLogState;
+type PanelState = BoardState & GenerateState & ScanState & ReviewState & AuditState & ContainerLogState;
 
 /** One webview document's typed line to its panel: what it may send, and what it is sent. */
 export interface Channel<ToHost, FromHost> {

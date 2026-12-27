@@ -33,7 +33,11 @@ export const SYSTEM_PROMPT = [
  * user-turn sentence saying "this overrides the line above" is the weaker
  * signal when the line above is the system's.
  */
-export function systemPromptFor(request: { edits?: unknown }): string {
+export function systemPromptFor(request: { edits?: unknown; systemPrompt?: string }): string {
+	// A run that is not writing a ticket brings its own, and none of this applies.
+	if (request.systemPrompt !== undefined) {
+		return request.systemPrompt;
+	}
 	if (!request.edits) {
 		return SYSTEM_PROMPT;
 	}

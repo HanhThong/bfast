@@ -16,6 +16,8 @@
 
 import { access, copyFile, mkdir, readFile, rm, stat, writeFile } from 'fs/promises';
 import * as path from 'path';
+import { networkOverride, NoSubnetError, type NetworkOverride } from '../../platform/composeNetworks';
+import type { addressesHere } from '../../platform/freeSubnet';
 import { runProcess, ProcessError, type ProcessRunner, type RunningProcess } from '../../platform/runProcess';
 import { shellCommand } from '../../platform/shellCommand';
 import {
@@ -119,6 +121,8 @@ export interface SonarQubeProviderDeps {
 	/** Injected so a test does not read the real `/proc` or the real platform. */
 	platform?: NodeJS.Platform;
 	maxMapCount?: () => Promise<number | undefined>;
+	/** Injected so a test does not depend on who is connected to its machine. */
+	addresses?: typeof addressesHere;
 }
 
 export class SonarQubeProvider implements ScanProvider {
@@ -271,7 +275,12 @@ export class SonarQubeProvider implements ScanProvider {
 	compose(
 		server: ScanServerDescriptor,
 		args: string[],
-		options: { idleTimeoutMs: number; onProgress?: ScanProgressListener; maxBufferedOutput?: number }
+		options: {
+			idleTimeoutMs: number;
+			onProgress?: ScanProgressListener;
+			maxBufferedOutput?: number;
+			stdin?: string;
+		}
 	): RunningProcess {
 		options.onProgress?.({
 			kind: 'output',
@@ -281,13 +290,35 @@ export class SonarQubeProvider implements ScanProvider {
 		return this.runner({
 			executable: DOCKER_EXECUTABLE,
 			args,
-			cwd: server.home,
-			env: { ...process.env, ...scanStackEnvironment(server.port, server.projectName) },
+			...this.stack(server),
+			...(options.stdin === undefined ? {} : { stdin: options.stdin }),
 			idleTimeoutMs: options.idleTimeoutMs,
 			...(options.maxBufferedOutput === undefined
 				? {}
 				: { maxBufferedOutput: options.maxBufferedOutput }),
 			onOutput: (text, channel) => options.onProgress?.({ kind: 'output', text, channel })
+		});
+	}
+
+	private stack(server: ScanServerDescriptor): { cwd: string; env: NodeJS.ProcessEnv } {
+		return {
+			cwd: server.home,
+			env: { ...process.env, ...scanStackEnvironment(server.port, server.projectName) }
+		};
+	}
+
+	/** The addresses for the server's network, when Docker's own choice could cut somebody off. */
+	networkOverride(
+		server: ScanServerDescriptor,
+		track: (child: RunningProcess) => void
+	): Promise<NetworkOverride | undefined> {
+		return networkOverride({
+			...this.stack(server),
+			runner: this.runner,
+			project: server.projectName,
+			files: this.composeFiles(server),
+			track,
+			...(this.deps.addresses ? { addresses: this.deps.addresses } : {})
 		});
 	}
 
@@ -871,6 +902,9 @@ export function mapProcessError(error: unknown): ScanError {
 	if (error instanceof ScanError) {
 		return error;
 	}
+	if (error instanceof NoSubnetError) {
+		return new ScanError('not-configured', error.message, error);
+	}
 	if (error instanceof ProcessError) {
 		switch (error.code) {
 			case 'not-installed':
@@ -924,8 +958,14 @@ class AutoServerLifecycle implements ScanServerLifecycle {
 		return this.provider.operation(async (track) => {
 			const files = this.provider.composeFiles(server);
 			onProgress?.({ kind: 'phase', label: 'Starting SonarQube' });
-			const up = this.provider.compose(server, sonarUpArgs(server.projectName, files), {
+			const override = await this.provider.networkOverride(server, track);
+			if (override) {
+				onProgress?.({ kind: 'output', text: `${override.note}\n`, channel: 'stdout' });
+			}
+			const upFiles = override ? [...files, '-'] : files;
+			const up = this.provider.compose(server, sonarUpArgs(server.projectName, upFiles), {
 				idleTimeoutMs: this.provider.idleTimeoutMs(),
+				...(override ? { stdin: override.file } : {}),
 				...(onProgress ? { onProgress } : {})
 			});
 			track(up);

@@ -7,6 +7,7 @@
 // something else entirely — is one line in `activate()`.
 
 import type { TicketStatus, TicketType } from '../data/types';
+import type { EffortLevel } from '../settings/models';
 
 /**
  * Everything the board needs from an AI backend.
@@ -57,8 +58,19 @@ export interface AiRequest {
 	 * implementation never has to reimplement that policy.
 	 */
 	prompt: string;
-	/** Carried for labelling and logging; the content is all in `prompt`. */
-	ticket: AiTicketContext;
+	/**
+	 * Carried for labelling and logging; the content is all in `prompt`. Absent
+	 * for a run that is about no ticket — a security review of the workspace —
+	 * since a made-up one would put a false id in the logs.
+	 */
+	ticket?: AiTicketContext;
+	/**
+	 * Replaces the system prompt the Agent SDK provider sends, which tells the
+	 * model it is writing a ticket description. For a run that is not: a
+	 * reviewer whose whole method is in `prompt`. Absent keeps that text. The CLI
+	 * provider sends no system prompt either way.
+	 */
+	systemPrompt?: string;
 	/** Where file tools resolve. Absent means the agent gets no filesystem. */
 	workingDirectory?: string;
 	/**
@@ -70,7 +82,21 @@ export interface AiRequest {
 	 */
 	idleTimeoutMs?: number;
 	model?: string;
+	/**
+	 * How hard the model thinks — one of `EFFORT_LEVELS`, already resolved by
+	 * `aiEffort`. Absent sends nothing at all, so Claude Code decides.
+	 */
+	effort?: EffortLevel;
 	maxTurns?: number;
+	/**
+	 * The closed set of built-in tools the run is *offered*, as opposed to the
+	 * allow-list, which only decides what it may use. Without it Claude Code also
+	 * lists its agent, web, messaging and writing tools: every one is refused, but
+	 * a run reading text nobody vetted should not be shown them, and one that
+	 * tries wastes its turns. Only names from `ALLOWED_TOOLS`; ignored when
+	 * `edits` is set, which names its own.
+	 */
+	tools?: readonly string[];
 	/**
 	 * Continue an earlier run's conversation instead of starting one.
 	 *
@@ -165,6 +191,8 @@ export interface AiResult {
 
 export interface AiResultMeta {
 	model?: string;
+	/** The effort level that ran, on a Claude Code build that reports it. */
+	effort?: string;
 	turns?: number;
 	costUsd?: number;
 	sessionId?: string;

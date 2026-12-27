@@ -15,9 +15,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { resolveSkill, skillLabel, type AgentDefinition } from '../../ai/agent';
 import type { TicketType } from '../../data/types';
-import { modelLabel } from '../../settings/models';
+import { modelLabel, type EffortLevel } from '../../settings/models';
 import type { GenerateLaneStatus, GeneratePhase } from '../../shared/protocol';
 import { relativeTime } from './labels';
+import { defaultEffortLabel, EffortSelect } from './effortSelect';
 import { ModelSelect } from './modelSelect';
 import { channel, getState, setState } from '../vscodeApi';
 import type { GenerateToHost, HostToGenerate } from '../../shared/protocol';
@@ -40,6 +41,8 @@ interface Context {
 	providerLabel?: string;
 	/** The workspace's `ai.model`, so "Default" can say what it is. */
 	model?: string;
+	/** And its `ai.effort`. */
+	effort?: EffortLevel;
 }
 
 interface Created {
@@ -106,6 +109,9 @@ export function GenerateApp() {
 	const [model, setModel] = useState<string | undefined>(() => getState().model);
 	const modelRef = useRef(model);
 	modelRef.current = model;
+	const [effort, setEffort] = useState<EffortLevel | undefined>(() => getState().effort);
+	const effortRef = useRef(effort);
+	effortRef.current = effort;
 	const [instruction, setInstruction] = useState('');
 	const [log, setLog] = useState<LogLine[]>([]);
 	const [lanes, setLanes] = useState<Map<number, Lane>>(new Map());
@@ -133,11 +139,12 @@ export function GenerateApp() {
 				case 'generateContext':
 					setContext(message);
 					// Remembered so a reload comes back to the same ticket's form, with
-					// the model it had picked.
+					// the model and effort it had picked.
 					setState({
 						parentId: message.parent.id,
 						childType: message.childType,
-						model: modelRef.current
+						model: modelRef.current,
+						effort: effortRef.current
 					});
 					break;
 
@@ -260,7 +267,8 @@ export function GenerateApp() {
 			instruction,
 			continueSession: previousSession !== undefined && continueSession,
 			// A name the host sanitises; absent means the workspace setting.
-			...(model ? { model } : {})
+			...(model ? { model } : {}),
+			...(effort ? { effort } : {})
 		});
 	};
 
@@ -269,6 +277,12 @@ export function GenerateApp() {
 		modelRef.current = next;
 		setModel(next);
 		setState({ ...getState(), model: next });
+	};
+
+	const changeEffort = (next: EffortLevel | undefined) => {
+		effortRef.current = next;
+		setEffort(next);
+		setState({ ...getState(), effort: next });
 	};
 
 	const toggle = (title: string) =>
@@ -368,6 +382,21 @@ export function GenerateApp() {
 						defaultLabel={`Default — ${modelLabel(context.model)}`}
 						disabled={busy}
 						onChange={changeModel}
+					/>
+				</div>
+
+				<div className="settings-field">
+					<label className="settings-label" htmlFor="generateEffort">
+						Effort
+					</label>
+					<EffortSelect
+						id="generateEffort"
+						className="settings-input"
+						value={effort}
+						defaultLabel={defaultEffortLabel(context.effort)}
+						model={model ?? context.model}
+						disabled={busy}
+						onChange={changeEffort}
 					/>
 				</div>
 

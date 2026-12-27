@@ -18,7 +18,14 @@
 // that belongs in an editor and in a readable git diff, not in a JSON string.
 
 import { LANGUAGE_CODES, languageName } from './languages';
-import { isModelId, MAX_MODEL_ID_LENGTH, sanitizeModelId } from './models';
+import {
+	effortLevels,
+	isEffortLevel,
+	isModelId,
+	MAX_MODEL_ID_LENGTH,
+	sanitizeModelId,
+	type EffortLevel
+} from './models';
 
 /** Which implementation of `AiProvider` runs a generation. */
 export type AiProviderId = 'claude-cli' | 'claude-agent-sdk';
@@ -41,6 +48,12 @@ export interface AiSettings {
 	 * override it for one tab's runs; `aiModel` is where that precedence lives.
 	 */
 	model?: string;
+	/**
+	 * The workspace's default effort — how hard a model thinks before it answers.
+	 * Absent means Claude Code's own default for the model. `aiEffort` is where a
+	 * tab's pick and a model that takes no effort are ranked against it.
+	 */
+	effort?: EffortLevel;
 	/**
 	 * Path to the `claude` executable. For the CLI provider it is the binary to
 	 * spawn; for the SDK provider it becomes `pathToClaudeCodeExecutable`. The
@@ -125,6 +138,7 @@ export function parseAiSettings(raw: unknown): AiSettings | undefined {
 	const settings: AiSettings = {
 		...(provider ? { provider } : {}),
 		...optionalText('model', source.model),
+		...(isEffortLevel(source.effort) ? { effort: source.effort } : {}),
 		...optionalText('executablePath', source.executablePath),
 		...optionalTurns(source.maxTurns),
 		...optionalLanguage(source.language),
@@ -153,6 +167,9 @@ export function validateAiSettings(ai: AiSettings | undefined): string | undefin
 	// refuse it — at the first request.
 	if (ai?.model !== undefined && ai.model.trim().length > 0 && !isModelId(ai.model.trim())) {
 		return `Model must be one token — no spaces — of at most ${MAX_MODEL_ID_LENGTH} characters.`;
+	}
+	if (ai?.effort !== undefined && !isEffortLevel(ai.effort)) {
+		return 'Pick an effort level from the list.';
 	}
 	if (
 		ai?.concurrency !== undefined &&
@@ -189,6 +206,25 @@ export function aiMaxTurns(ai: AiSettings | undefined): number {
  */
 export function aiModel(ai: AiSettings | undefined, pick?: string): string | undefined {
 	return sanitizeModelId(pick) ?? ai?.model;
+}
+
+/**
+ * The effort a run is asked for: a tab's own pick when it is a real level, else
+ * the workspace setting, else `undefined` for Claude Code's default.
+ *
+ * `model` is the one the run goes to, already resolved by `aiModel`. A model that
+ * takes no effort at all drops the value, whoever chose it; the stored pick is
+ * left alone, so switching back to another model brings it back.
+ */
+export function aiEffort(
+	ai: AiSettings | undefined,
+	pick: unknown,
+	model: string | undefined
+): EffortLevel | undefined {
+	if (effortLevels(model).length === 0) {
+		return undefined;
+	}
+	return isEffortLevel(pick) ? pick : ai?.effort;
 }
 
 /** How many children the generate tab writes at once. Never zero. */

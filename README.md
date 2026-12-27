@@ -8,7 +8,8 @@ documents, tests and history.
 Tickets are plain folders and files on disk, so they review in a pull request and travel with a
 branch. Around them, BFAST drives the work itself: an AI assistant that writes and breaks down
 tickets, design documents and clickable UI mock-ups, a disposable environment per story, test runs
-with videos and traces, SonarQube scans, a hand-off to your coding agent, and an MCP server.
+with videos and traces, SonarQube scans, security reviews and audits, a hand-off to your coding agent,
+and an MCP server.
 
 ![The BFAST board: the ticket tree in the sidebar and a story's description in an editor tab](web-docs/static/img/screens/board-view.png)
 
@@ -47,8 +48,8 @@ ticket's files and nothing else.
 
 Write a ticket's description with an agent and a skill you own as files under `.bfast/agents/`.
 Runs go through the `claude` CLI you already have (default) or the Claude Agent SDK, with the model
-picked per tab. An answer over existing text stops at a diff you approve, rewrite or cancel — it
-lands in the draft, never straight on disk.
+and its effort picked per tab. An answer over existing text stops at a diff you approve, rewrite or
+cancel — it lands in the draft, never straight on disk.
 
 ![The AI assistant's answer shown as a diff against the current description, with Approve, Rewrite and Cancel](web-docs/static/img/screens/ai-diff-review.png)
 
@@ -110,6 +111,19 @@ history. **Scan Workspace** also sends SonarQube the coverage your test suites m
 
 ![A scan's results: the quality gate, the measures and the issues, each linked to its line](web-docs/static/img/screens/scan-results.png)
 
+> 🔴 **Experimental:** the two security features below are still being tested. Consider carefully before you use them.
+
+**Run Security Review**, on the same menu, has your AI assistant read the change on that
+environment's branch as an attacker would. It lists the holes the change brings and only ever reads
+files. The ticket's history gets the counts; the findings stay on your machine, outside git.
+
+**Security Audit…** goes further: your coding agent attacks a sealed copy of your stack, with
+its own containers and no network, and you watch every attack as it runs. BFAST then runs the ones that
+worked again itself. Once you have fixed a finding, **Reproduce** tells you whether its attack still works.
+You choose where it runs: in **Local Docker** the agent works on your machine, with your permissions; in an
+**Isolated VM** the copy and the agents share a virtual machine that reaches only Claude, for code you do not
+trust.
+
 ### Implement
 
 Right-click a ticket → **Implement…** builds a prompt for it from a template per ticket type —
@@ -153,8 +167,8 @@ discard a change made in another tab or pulled in from git.
 
 - VS Code 1.134 or newer.
 - For the AI assistant: either the [`claude` CLI](https://claude.com/claude-code) on your `PATH`
-  (the default provider), or an `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` — set through the
-  **BFAST: Set AI API key** command, which stores it in VS Code's secret storage.
+  (the default provider), signed in with your own Claude plan or key, or an Anthropic API key, which
+  **BFAST: Set AI API key** stores in VS Code's secret storage. BFAST never takes the sign-in of a Claude plan.
 - For Implement: the [Claude Code](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code)
   VS Code extension (`implement.agent: claude-code`), or the `claude` CLI on your terminal's
   `PATH` (`claude-code-cli`) — the prompt is handed over, never run by BFAST.
@@ -163,6 +177,9 @@ discard a change made in another tab or pulled in from git.
 - For code scanning: `docker` (Compose v2). On Linux, SonarQube's Elasticsearch also needs
   `vm.max_map_count` raised — BFAST checks before deploying and gives you the command. An
   external SonarQube needs neither.
+- For a security review: the AI assistant. For a security audit: the coding agent Implement uses, and
+  `docker` with environments set up for Compose, to attack a sealed copy of your stack. In an Isolated VM it
+  is always Claude Code, and needs Linux on Intel or AMD with KVM and an Anthropic API key.
 
 ## Settings
 
@@ -177,6 +194,7 @@ with the **Init settings** button the sidebar shows until the file exists.
 | `userName` | The author stamped on ticket history. |
 | `ai.provider` | `claude-cli` (default) or `claude-agent-sdk`. |
 | `ai.model` | The default model — an alias such as `opus` or `sonnet`, or an id such as `claude-opus-5`. Every board's AI panel and every generate tab can pick a different one for its own runs; see `docs/ai/models.md`. |
+| `ai.effort` | How hard the model thinks: `low`, `medium`, `high`, `xhigh` or `max`. Absent leaves it to Claude Code. Each tab can pick another; see `docs/ai/effort.md`. |
 | `ai.maxTurns` | Passed to the provider. |
 | `ai.language` | ISO 639-1 code the descriptions are written in. |
 | `ai.concurrency` | How many descriptions a breakdown writes at once. |
@@ -196,6 +214,7 @@ with the **Init settings** button the sidebar shows until the file exists.
 | `scan.projectKey` | The one SonarQube project this workspace files every scan under, when the checkout's own `sonar-project.properties` does not name one. Defaults to the folder name. |
 | `scan.scannerMode` | `docker` (the official scanner image) or `command` (a shell line you write). |
 | `scan.idleTimeout` | Seconds of silence before a scan or a server boot is stopped. Default 600. |
+| `audit.cloudflare` | Security audits: `mode` (`local-docker`, the default, or `isolated-vm`), `profile`, `maxAgents`, `sandbox`, `sandboxEnvFile`, `vmCpus`, `vmMemory`. Security reviews: `failOn` (the severity that needs attention, default `high`), `minConfidence`, `secondCheck`, `baseRef`, `model`, `effort`, `maxDiffBytes`; see `docs/audit/configuration.md`. |
 | `implement.agent` | Which coding agent **Implement…** hands the prompt to. `claude-code` (default, the extension) and `claude-code-cli` (a terminal) are implemented; the other entries are coming soon. The prompt templates themselves are files in `.bfast/implement/`; see `docs/implement/`. |
 
 No API key or token is ever stored here. Tokens live in VS Code's secret storage —
@@ -213,7 +232,30 @@ No API key or token is ever stored here. Tokens live in VS Code's secret storage
   every worktree — overwrites the same project. A scan never changes a ticket's status either; it
   writes a history entry, and Run Tests keeps `done` and `blocked` to itself.
 
+## Disclaimer
+
+BFAST comes "as is", without warranty of any kind, and to the extent the law allows, its author is not
+liable for damage that comes from using it. Sections 7 and 8 of the [license](LICENSE) are the terms
+that apply.
+
+- **You are responsible for what you do with it**: the commands it runs for you, the code and text its
+  AI features write, and what your AI provider charges. AI output can be wrong, so review it.
+- **Audit and attack only what you own or have written permission to test.** You are responsible for
+  having that permission and for following the law.
+- **Do not use it to harm others or to break the law.** The author does not endorse such use and takes
+  no responsibility for it.
+
+[The disclaimer in full](https://bfast.hanhthong.me/docs/reference/disclaimer).
+
 ## License
 
-Licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). The full text
+Copyright 2026 Hanh Thong. Licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). The full text
 is in the `LICENSE` file beside this one.
+
+`vendor/security-audit-skill/` is a git submodule:
+[security-audit-skill](https://github.com/cloudflare/security-audit-skill) by Cloudflare, Inc., under its own MIT
+license. The packaged extension lists what it uses of others directly, with the licenses, in
+`THIRD_PARTY_NOTICES.txt`.
+
+BFAST is not affiliated with, sponsored by or endorsed by Cloudflare or Anthropic. Cloudflare is a trademark of
+Cloudflare, Inc.; Claude and Claude Code are trademarks of Anthropic, PBC.

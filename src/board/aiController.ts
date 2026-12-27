@@ -34,6 +34,7 @@ import { postPageState } from './pageState';
 import { errorMessage } from '../platform/errors';
 import { unhandled } from '../platform/exhaustive';
 import {
+	aiEffort,
 	aiIdleTimeoutMs,
 	aiLanguageName,
 	aiMaxTurns,
@@ -91,7 +92,8 @@ export class AiController {
 					message.agent,
 					message.design,
 					message.continueSession,
-					message.model
+					message.model,
+					message.effort
 				);
 				break;
 
@@ -123,7 +125,8 @@ export class AiController {
 			agents: await this.ai?.agents(),
 			// So the picker can say what "Default" is; re-sent on every settings
 			// save, since `onDidChange` refreshes every board's availability.
-			model: this.ai?.settings()?.model
+			model: this.ai?.settings()?.model,
+			effort: this.ai?.settings()?.effort
 		});
 	}
 
@@ -142,7 +145,8 @@ export class AiController {
 		agentSlug?: string,
 		designId?: string,
 		continueSession?: boolean,
-		modelPick?: string
+		modelPick?: string,
+		effortPick?: string
 	): Promise<void> {
 		const ai = this.ai?.provider;
 		if (!ai) {
@@ -313,6 +317,9 @@ export class AiController {
 				: undefined;
 		const log = edits && cwd && trackerFolder ? trackerEditLog(this.host.store, cwd, trackerFolder) : undefined;
 
+		// The tab's pick over the setting — sanitised, since it arrived from the
+		// webview and becomes an argv element.
+		const model = aiModel(settings, modelPick);
 		const run = ai.run(
 			{
 				instruction,
@@ -339,9 +346,8 @@ export class AiController {
 				}),
 				ticket: context,
 				workingDirectory: cwd,
-				// The tab's pick over the setting — sanitised, since it arrived from
-				// the webview and becomes an argv element.
-				model: aiModel(settings, modelPick),
+				model,
+				effort: aiEffort(settings, effortPick, model),
 				maxTurns: aiMaxTurns(settings),
 				idleTimeoutMs: aiIdleTimeoutMs(settings),
 				...(edits ? { edits: edits.request } : {}),

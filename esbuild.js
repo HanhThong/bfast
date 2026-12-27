@@ -1,4 +1,5 @@
 const esbuild = require('esbuild');
+const { writeNotices } = require('./scripts/third-party-notices');
 
 const watch = process.argv.includes('--watch');
 const production = process.argv.includes('--production');
@@ -29,13 +30,16 @@ const watchPlugin = {
 /** @type {import('esbuild').BuildOptions} */
 const options = {
 	// One entry point per webview document: the board, the settings form, the
-	// generate tab, the scan results tab and a container's log. Each produces
+	// generate tab, the scan results tab, the security review and audit tabs, and a
+	// container's log. Each produces
 	// <name>.js plus the <name>.css its imports pull in.
 	entryPoints: [
 		'src/webview/main.tsx',
 		'src/webview/settings.tsx',
 		'src/webview/generate.tsx',
 		'src/webview/scan.tsx',
+		'src/webview/review.tsx',
+		'src/webview/audit.tsx',
 		'src/webview/containerLog.tsx'
 	],
 	outdir: 'out/webview',
@@ -49,6 +53,8 @@ const options = {
 	loader: { '.css': 'css' },
 	sourcemap: !production,
 	minify: production,
+	// Says which packages ended up in the bundles, whose notices have to go with them.
+	metafile: production,
 	logLevel: 'warning',
 	plugins: [watchPlugin]
 };
@@ -58,7 +64,10 @@ async function main() {
 		const ctx = await esbuild.context(options);
 		await ctx.watch();
 	} else {
-		await esbuild.build(options);
+		const { metafile } = await esbuild.build(options);
+		if (production) {
+			writeNotices(metafile);
+		}
 	}
 }
 

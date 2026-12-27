@@ -6,6 +6,97 @@ All notable changes to BFAST are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0]
+
+🔴 **The security review and the security audit are experimental.** They are still being tested, so consider carefully
+before you use them.
+
+### Added
+
+- **Security review of a change (experimental).** Right-click an environment → **Run Security Review**: your
+  AI assistant reads the change on that branch as an attacker would and lists what it brings, each
+  finding with who attacks, how, what is missing and the fix. It only reads files, and nothing is spent
+  before you click **Review**. The ticket's history gets the counts, never the findings, which stay in
+  `.bfast/security/` on your machine, outside git. **Review Workspace Changes** does the same for the
+  workspace. [How to run one](https://bfast.hanhthong.me/docs/guides/security-review/).
+- **Security audit of a repository (experimental).** **Security Audit…** in the Code Quality section makes a
+  sealed copy of your stack with Docker, with no Internet and no way to your machine, and hands your
+  coding agent the request to attack it. The tab shows every step the agents take while they take it, every
+  attack with its script and output, and what was covered. It says when the agent waits for your answer. BFAST then runs each confirmed attack again itself on a fresh copy, and
+  waits for a slow service to start there. An audit goes on after a lost remote connection, and its copy never takes the addresses you connect from.
+  [How to run one](https://bfast.hanhthong.me/docs/guides/security-audit/).
+- **An audit runs in one of two modes, and you choose which.** **Local Docker** is the one described above: your app
+  is attacked in a sealed copy, and the agents run on your machine with your permissions. **Isolated VM** puts
+  both in a Debian virtual machine that reaches only Claude, for code you do not trust. BFAST makes the machine with KVM
+  inside Docker, so it installs nothing and needs no `sudo`; your API key stays outside it; and to run
+  an attack again it rolls the machine back to before the agents came. Needs Linux with KVM and an Anthropic API
+  key, set with **Set API Key for Isolated VM**, which is used for nothing else. [How the two differ](https://bfast.hanhthong.me/docs/guides/security-audit/#choose-where-it-runs).
+- **An audit says so when the agent may not ask you.** Claude Code starts in *auto* mode unless it is told
+  otherwise, so in Local Docker it can run a command on your machine without a question. The setup screen names the
+  setting that is the reason, and what to do about it.
+- **An audit's agent limit is held to.** In an Isolated VM an agent over the limit is refused. In Local Docker, where
+  BFAST cannot stop your coding agent, it warns you.
+- **An audit can be of any branch**, not only the one that is open. BFAST takes its last commit into a folder
+  outside the workspace, and nothing switches in yours.
+- **The copy an audit attacks has a row in Environments**, with its containers and their logs, from the moment
+  it is made until it is removed.
+- **Reproduce** runs a finding's attack again at any time on the code as it is now, with no agent, which is
+  how you check a fix. A finding can also be handed to the coding agent with **Fix with**, or made into a
+  story with **Create ticket…**. Findings that still need validation have the same buttons, and a severity
+  marked as a guess, such as **HIGH IF PROVEN**: the agent is asked to settle first whether they are real.
+- **An audit begins with choosing its skill.** There is one for now, the open-source
+  [security-audit-skill](https://github.com/cloudflare/security-audit-skill) by Cloudflare, Inc., which reviews
+  use too. It ships with BFAST, and every screen names it and links to the version in use.
+  Nothing is sent to Cloudflare, and BFAST is not affiliated with them.
+- Settings for them: a **Security reviews and audits** section on the **Scan** tab (`audit.cloudflare`), with
+  the severity that needs attention, the branch to compare with, and an audit's mode, depth, agent limit and
+  sandbox, and the size of its virtual machine.
+- **Choose how hard the model thinks.** The AI assistant's settings have an **Effort** level (`ai.effort`),
+  from *Low* to *Maximum*, and a board's AI panel and the generate tab have a picker that changes it for
+  that tab's runs. Left on *Default*, nothing changes. The ticket's history names the level that ran, when
+  Claude Code reports it.
+- Documentation: new **Security review** and **Security audit** guides, the new settings and commands, and
+  troubleshooting entries for a sealed copy that cannot be made and an audit that does not go on.
+
+### Changed
+
+- The Code Quality section has a second row beside the SonarQube server, **Security**, with
+  the last reviews and the audits under it.
+- A new environment remembers the branch it was cut from, and a security review compares with that. One made
+  before 0.4.0, or on a branch that already existed, does not know it: the review's setup screen says which
+  branch it uses instead, and **Compare with** in the settings names another.
+- `.bfast/security/` is a new folder for reviews and audits. It lists open defects, so it ignores itself in git, and
+  on Linux and macOS other users of the machine cannot open it. BFAST keeps the last 10 reviews of each ticket. It never deletes an audit
+  by itself: right-click one → **Delete Audit…**.
+- The extension comes with `THIRD_PARTY_NOTICES.txt`: the licenses of the packages, the icons and the audit skill it
+  uses directly, which earlier versions left out.
+- The guides say what your AI provider may do with the code you send it, and how that depends on your plan.
+
+### Removed
+
+- **Set AI OAuth token.** Anthropic does not let other tools
+  [store the sign-in of a Claude plan or pass it on](https://code.claude.com/docs/en/legal-and-compliance), so BFAST
+  no longer takes the token of `claude setup-token`, and deletes one it had stored. To go on using your plan, run
+  `claude` in a terminal and sign in there: BFAST starts that CLI and never sees the sign-in. The **Claude Agent SDK**
+  provider needs an API key now.
+
+### Fixed
+
+- **Starting an environment or SonarQube could cut your remote connection.** On a Linux machine reached over
+  SSH, Docker could give the new network a range of addresses with yours in it, and every answer to you then
+  went into that network until it was stopped. When somebody connected could be covered, BFAST now chooses
+  the range and keeps clear of them. The log says so. The same goes for compose services that a service's
+  tests bring up. Networks that exist already are not moved.
+  [What it does not cover](https://bfast.hanhthong.me/docs/reference/troubleshooting/#the-remote-connection-drops-when-an-environment-or-sonarqube-starts).
+
+### Known limits
+
+- The sealed copy of an audit was tried on Linux only. On macOS and Windows BFAST still checks the seal
+  before the first attack, and makes no sandbox when it cannot.
+- The Isolated VM needs a 64-bit Intel or AMD Linux machine with KVM, and works with Claude Code only.
+- An audit needs environments set up for Docker Compose. Without Docker the agent only reads the code, and
+  nothing can be confirmed.
+
 ## [0.3.0]
 
 ### Added

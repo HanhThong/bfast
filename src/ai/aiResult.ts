@@ -224,10 +224,12 @@ export function editProvenance(
 	);
 }
 
-function runDetails(label: string, meta: AiResultMeta | undefined): string {
+/** Which assistant ran, on what, and what it cost: the same facts in every history entry. */
+export function runDetails(label: string, meta: AiResultMeta | undefined): string {
 	return [
 		label,
 		meta?.model,
+		meta?.effort !== undefined ? `${meta.effort} effort` : undefined,
 		meta?.turns !== undefined ? `${meta.turns} turns` : undefined,
 		meta?.costUsd !== undefined ? `$${meta.costUsd.toFixed(3)}` : undefined
 	]

@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 
 /** The esbuild entry points bundled into `out/webview`. */
-export type WebviewEntry = 'main' | 'settings' | 'generate' | 'scan' | 'containerLog';
+export type WebviewEntry = 'main' | 'settings' | 'generate' | 'scan' | 'review' | 'audit' | 'containerLog';
 
 /**
  * The CSP + nonce boilerplate every BFAST webview shares. `entry` selects which

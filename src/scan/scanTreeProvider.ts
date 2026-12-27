@@ -18,6 +18,7 @@
 // the cheapest possible answer to it.
 
 import * as vscode from 'vscode';
+import type { AuditTree, AuditTreeNode } from '../audit/auditTree';
 import type { ScanServerHandle, ScanServerStatus } from './scanProvider';
 import type { ScanOutcome } from './scanReport';
 import type { ScanRunSummary, ScanServerStore } from './scanServerStore';
@@ -27,6 +28,9 @@ export type ScanTreeNode =
 	| { kind: 'endpoint'; url: string }
 	| { kind: 'credential'; set: boolean }
 	| { kind: 'run'; run: ScanRunSummary };
+
+/** Every row of the section: the scanner's, and below them the security audit's own. */
+export type CodeQualityNode = ScanTreeNode | AuditTreeNode;
 
 const STATUS_LABEL: Record<ScanServerStatus, string> = {
 	absent: 'Not deployed',
@@ -59,17 +63,25 @@ export interface ScanTreeDeps {
 	servers: ScanServerStore;
 	/** The tool's display name, read at call time so switching tool follows. */
 	toolLabel: () => string;
+	/** The rows of security reviews and audits. A getter: that feature is built after this one. */
+	audit?: () => AuditTree;
 }
 
-export class ScanTreeProvider implements vscode.TreeDataProvider<ScanTreeNode> {
+interface Rows {
+	roots: CodeQualityNode[];
+	/** What a poll compares. */
+	key: string;
+}
+
+export class ScanTreeProvider implements vscode.TreeDataProvider<CodeQualityNode> {
 	private readonly onDidChangeTreeDataEmitter = new vscode.EventEmitter<void>();
 	readonly onDidChangeTreeData = this.onDidChangeTreeDataEmitter.event;
 
 	/** Same mechanism as the other two sections: empty while unconfigured. */
 	private configured = false;
 
-	/** The server row as last read; served as it is until a refresh drops it or a poll finds it changed. */
-	private shown: ScanTreeNode[] | undefined;
+	/** The rows as last read; served as they are until a refresh drops them or a poll finds them changed. */
+	private shown: Rows | undefined;
 	/** Moves on every `refresh()`, so a read that started before it never lands after it. */
 	private generation = 0;
 	/** One poll at a time: a tick that lands while the last read is still running is dropped. */
@@ -77,27 +89,31 @@ export class ScanTreeProvider implements vscode.TreeDataProvider<ScanTreeNode> {
 
 	constructor(private readonly deps: ScanTreeDeps) {}
 
-	async getChildren(node?: ScanTreeNode): Promise<ScanTreeNode[]> {
+	async getChildren(node?: CodeQualityNode): Promise<CodeQualityNode[]> {
+		const audit = this.deps.audit?.();
 		if (node) {
+			if (audit?.owns(node)) {
+				return audit.children(node);
+			}
 			return node.kind === 'server' ? this.childrenOf(node.server) : [];
 		}
 		if (!this.configured) {
 			return [];
 		}
 		if (this.shown) {
-			return this.shown;
+			return this.shown.roots;
 		}
 		const generation = this.generation;
-		const roots = await this.readRoots();
+		const rows = await this.readRows();
 		if (generation === this.generation) {
-			this.shown = roots;
+			this.shown = rows;
 		}
-		return roots;
+		return rows.roots;
 	}
 
 	/**
-	 * The timer's read: in the background, and a repaint only when the server
-	 * row differs from what is on screen. Never throws — a failed read leaves
+	 * The timer's read: in the background, and a repaint only when the rows
+	 * differ from what is on screen. Never throws — a failed read leaves
 	 * the rows as they were for the next tick to try again.
 	 */
 	async poll(): Promise<void> {
@@ -107,15 +123,15 @@ export class ScanTreeProvider implements vscode.TreeDataProvider<ScanTreeNode> {
 		this.polling = true;
 		const generation = this.generation;
 		try {
-			const roots = await this.readRoots();
+			const rows = await this.readRows();
 			// A gesture refreshed meanwhile: its read is the newer one.
 			if (generation !== this.generation || !this.configured) {
 				return;
 			}
-			if (this.shown && JSON.stringify(this.shown) === JSON.stringify(roots)) {
+			if (this.shown?.key === rows.key) {
 				return;
 			}
-			this.shown = roots;
+			this.shown = rows;
 			this.onDidChangeTreeDataEmitter.fire();
 		} catch {
 			// The next tick, or the next gesture, reads again.
@@ -124,7 +140,7 @@ export class ScanTreeProvider implements vscode.TreeDataProvider<ScanTreeNode> {
 		}
 	}
 
-	getTreeItem(node: ScanTreeNode): vscode.TreeItem {
+	getTreeItem(node: CodeQualityNode): vscode.TreeItem {
 		switch (node.kind) {
 			case 'server':
 				return serverItem(node);
@@ -134,6 +150,8 @@ export class ScanTreeProvider implements vscode.TreeDataProvider<ScanTreeNode> {
 				return credentialItem(node);
 			case 'run':
 				return runItem(node);
+			default:
+				return this.deps.audit!().item(node);
 		}
 	}
 
@@ -161,9 +179,20 @@ export class ScanTreeProvider implements vscode.TreeDataProvider<ScanTreeNode> {
 		this.generation++;
 	}
 
-	private async readRoots(): Promise<ScanTreeNode[]> {
-		const server = await this.deps.servers.get();
-		return [{ kind: 'server', server, toolLabel: this.deps.toolLabel() }];
+	private async readRows(): Promise<Rows> {
+		const audit = this.deps.audit?.();
+		const [server, reviews, audits] = await Promise.all([
+			this.deps.servers.get(),
+			// Read for the key alone: another window can finish a review, and an
+			// audit moves on by itself, with nothing here to say so.
+			audit?.children({ kind: 'reviews' }),
+			audit?.children({ kind: 'audits' })
+		]);
+		const roots: CodeQualityNode[] = [
+			{ kind: 'server', server, toolLabel: this.deps.toolLabel() },
+			...(audit?.roots() ?? [])
+		];
+		return { roots, key: JSON.stringify([roots, reviews, audits]) };
 	}
 
 	private childrenOf(server: ScanServerHandle): ScanTreeNode[] {

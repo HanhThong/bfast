@@ -34,6 +34,11 @@ export class AgentStream {
 				if (message.subtype === 'init') {
 					this.meta.model = text(message.model) ?? this.meta.model;
 					this.meta.sessionId = text(message.session_id) ?? this.meta.sessionId;
+					// Newer builds only, and `null` for a model that takes no effort.
+					const effort = text(message.effort);
+					if (effort) {
+						this.meta.effort = effort;
+					}
 					onProgress?.({ kind: 'started', model: this.meta.model });
 				} else if (message.subtype === 'thinking_tokens') {
 					// The heartbeat. These start arriving within a second and keep

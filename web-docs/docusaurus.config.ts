@@ -117,11 +117,12 @@ const config: Config = {
             {label: 'Settings', to: '/docs/reference/settings'},
             {label: 'Commands', to: '/docs/reference/commands'},
             {label: 'On-disk format', to: '/docs/reference/on-disk-format'},
+            {label: 'Disclaimer', to: '/docs/reference/disclaimer'},
             {label: 'Source', href: REPOSITORY},
           ],
         },
       ],
-      copyright: `Copyright © ${new Date().getFullYear()} BFAST. Licensed under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.`,
+      copyright: `Copyright © ${new Date().getFullYear()} Hanh Thong. BFAST is licensed under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.`,
     },
     prism: {
       theme: prismThemes.github,

@@ -203,6 +203,10 @@ Master Environment** buttons:
 The title bar has **+** (**New Environment…**) and **Refresh**. Status also refreshes on a
 timer while the section is visible.
 
+A row named **Audit of …** is the sealed copy of your stack that a
+[security audit](./security-audit.mdx) attacks. It is no environment: you can read its containers' logs, and
+BFAST removes it when the audit ends.
+
 ## Actions
 
 Right-click an environment:
@@ -234,6 +238,11 @@ Click a port row to open `http://localhost:<port>` in the Simple Browser; right-
 In a **remote window** (SSH, WSL, a container), Start forwards every port automatically.
 **Forward Ports** on the environment and **Forward Port** on a port row do it on demand. In a
 local window they only explain that nothing needs forwarding.
+
+When somebody is connected to a Linux machine from a range Docker could give away, over SSH for example, BFAST
+chooses the addresses of the environment's network itself, so that Start does not cut them off. The log says
+which. Do not write rules in your stack that count on `172.16.0.0/12`, or give the network an `ipam.config` in
+your compose file: BFAST leaves that alone.
 
 ## Working in an environment
 

@@ -8,6 +8,7 @@
 import * as vscode from 'vscode';
 import { workspaceContext } from './host/workspaceContext';
 import { activateAi } from './modules/aiModule';
+import { activateAudit } from './modules/auditModule';
 import { activateBoard } from './modules/boardModule';
 import { activateCommit } from './modules/commitModule';
 import type { CoreServices, FeatureModule } from './modules/core';
@@ -47,7 +48,11 @@ export function activate(context: vscode.ExtensionContext) {
 		onDidRefresh: () => commit.refreshMarks()
 	});
 
-	const environments = activateEnvironments(core, { tickets: tracker.store });
+	const environments = activateEnvironments(core, {
+		tickets: tracker.store,
+		// The copy an audit attacks has a row there; audits are built later.
+		auditCopies: () => audit.copies()
+	});
 
 	const tests = activateTests(core, {
 		store: tracker.store,
@@ -62,10 +67,29 @@ export function activate(context: vscode.ExtensionContext) {
 		store: tracker.store,
 		resolveDirectory: async (ticketId) => (await environments.store.find(ticketId))?.worktreePath,
 		// What the tests covered, for SonarQube to show beside what it found.
-		coverage: tests.scanCoverage
+		coverage: tests.scanCoverage,
+		// Its rows sit in this section; it is built next, so read at call time.
+		audit: () => audit.tree
 	});
 
 	const implement = activateImplement(core, { store: tracker.store, designs: tracker.designs });
+
+	const audit = activateAudit(core, {
+		store: tracker.store,
+		provider: ai.provider,
+		slots: ai.slots,
+		// A review of a ticket reads that ticket's environment, as a scan does.
+		resolveEnvironment: (ticketId) => environments.store.find(ticketId),
+		sourceRepository: environments.repositoryRoot,
+		// Another branch's code is checked out beside the environments, for an audit.
+		worktrees: environments.worktreesRoot,
+		onDidChangeCopies: environments.refresh,
+		output: scan.output,
+		refresh: scan.refresh,
+		// A full audit is handed to the same coding agent as Implement's prompts.
+		agent: implement.agent,
+		onDidWrite: tracker.refresh
+	});
 
 	const commit = activateCommit(core, { store: tracker.store });
 
@@ -92,6 +116,7 @@ export function activate(context: vscode.ExtensionContext) {
 		tracker,
 		environments,
 		scan,
+		audit,
 		tests,
 		ai,
 		implement,

@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import {
 	aiConcurrency,
+	aiEffort,
 	aiIdleTimeoutMs,
 	aiLanguageName,
 	aiModel,
@@ -29,6 +30,22 @@ suite('BFAST AI settings', () => {
 		assert.strictEqual(parseAiSettings({ provider: 'claude-cli' })?.provider, 'claude-cli');
 		assert.strictEqual(parseAiSettings({ provider: 'claude-agent-sdk' })?.provider, 'claude-agent-sdk');
 		assert.strictEqual(parseAiSettings({ provider: 'claude-cli-2' }), undefined);
+	});
+
+	test('effort: kept when it is a level, refused on the way out when it is not', () => {
+		assert.deepStrictEqual(parseAiSettings({ effort: 'xhigh' }), { effort: 'xhigh' });
+		assert.deepStrictEqual(normalizeAiSettings({ effort: 'low' }), { effort: 'low' });
+		assert.strictEqual(parseAiSettings({ effort: 'huge' }), undefined);
+		assert.ok(validateAiSettings({ effort: 'huge' } as never));
+		assert.strictEqual(validateAiSettings({ effort: 'max' }), undefined);
+	});
+
+	test('effort: the tab, then the setting, then nothing — and nothing for a model without it', () => {
+		assert.strictEqual(aiEffort({ effort: 'high' }, 'low', 'opus'), 'low');
+		assert.strictEqual(aiEffort({ effort: 'high' }, undefined, 'opus'), 'high');
+		assert.strictEqual(aiEffort({ effort: 'high' }, '--resume', undefined), 'high');
+		assert.strictEqual(aiEffort(undefined, undefined, 'opus'), undefined);
+		assert.strictEqual(aiEffort({ effort: 'high' }, 'max', 'claude-haiku-4-5'), undefined);
 	});
 
 	test('drops a maxTurns that is not a whole number in range', () => {

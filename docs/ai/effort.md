@@ -41,7 +41,8 @@ the levels each bundled model accepts:
 | --- | --- |
 | Opus 5, Sonnet 5, Fable 5 / 5.1, Opus 4.8, and the aliases resolving to them | `low` `medium` `high` `xhigh` `max` |
 | Sonnet 4.6 | `low` `medium` `high` `max` — `xhigh` arrived with Sonnet 5 |
-| Haiku 4.5 | none — it takes no effort level at all |
+| Haiku 4.5, pinned | none — it takes no effort level at all |
+| The `haiku` alias | all five: it follows each release, and Haiku 5.5 takes them |
 | A model the list does not know (**Custom…**, a Bedrock or Foundry name) | all five |
 
 Three rules follow from that table, and each is deliberate:
@@ -53,9 +54,9 @@ Three rules follow from that table, and each is deliberate:
    not lose a dial because the bundled list has not caught up.
 2. **A model that takes no effort at all drops the value.** `aiEffort(ai, pick, model)` — the one
    address for the precedence above — answers `undefined` when the resolved model's list is
-   empty, so picking Haiku does not send an `--effort` its runs cannot use. The picker says so
+   empty, so picking Haiku 4.5 does not send an `--effort` its runs cannot use. The picker says so
    rather than going blank: *Haiku 4.5 does not take an effort level*.
-3. **The stored value survives a model change.** Switching a tab to Haiku and back leaves the
+3. **The stored value survives a model change.** Switching a tab to Haiku 4.5 and back leaves the
    effort pick where it was; only what is *sent* changes. A setting silently rewritten by an
    unrelated dropdown is worse than one that is briefly inapplicable.
 

@@ -152,10 +152,9 @@ export class ContainerLogPanel {
 		panel: vscode.WebviewPanel,
 		extensionUri: vscode.Uri,
 		environments: EnvironmentStore,
-		environmentId: string,
+		env: EnvironmentDescriptor | undefined,
 		containerName: string
 	): Promise<void> {
-		const env = await environments.find(environmentId);
 		if (!env) {
 			// Nothing to restore it to; an empty log tab is worse than none.
 			panel.dispose();

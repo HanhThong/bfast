@@ -20,7 +20,7 @@ const path = require('path');
 const ts = require('typescript');
 
 /** Every webview document, since any of them could pull in an offending import. */
-const BUNDLES = ['main.js', 'settings.js', 'generate.js', 'scan.js'];
+const BUNDLES = ['main.js', 'settings.js', 'generate.js', 'scan.js', 'review.js', 'audit.js'];
 
 /**
  * The offsets of every real dynamic `import(` in `source`.

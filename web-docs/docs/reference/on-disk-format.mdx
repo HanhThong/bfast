@@ -148,7 +148,7 @@ Append-only. One entry per change:
 - Short values are bullets. Long or multi-line values are indented fenced blocks.
 - A line starting with `>` is a comment — usually the provenance of an AI or MCP change.
 
-Typical actions are `created`, `changed`, `commented`, `designed` and `scanned`.
+Typical actions are `created`, `changed`, `commented`, `designed`, `scanned` and `security-reviewed`.
 
 ## Design documents
 
@@ -171,6 +171,9 @@ or delete them together.
 | `.bfast/test-results/services/<service id>/<unit or e2e>/<run id>/` | Runs of a [service's whole suite](../guides/run-tests.mdx#run-a-services-whole-suite). `coverage.lcov` and `coverage.json` are there when it wrote coverage, as for a test case, and `tests.json` when it wrote a [test report](../guides/run-tests.mdx#list-every-test) |
 | `.bfast/test-results/coverage/` | The project's [merged coverage](../guides/run-tests.mdx#see-the-coverage): `lcov.info`, `summary.json`. Ignored by git on its own |
 | `.bfast/ui-drafts/<ticket>/<design>/` | [UI design](../guides/ui-design.mdx) drafts waiting for approval, and screenshots. Ignored by git on its own |
+| `.bfast/security/<ticket id or workspace>/<run id>/` | [Security reviews](../guides/security-review.mdx), the last 10 of each. Ignored by git on its own |
+| `.bfast/security/audit/<run id>/` | [Security audits](../guides/security-audit.mdx): the request, the agent's files, every attack and its output. Never deleted by BFAST |
+| `.bfast/security/skill/` | A copy of the method the agent follows, renewed at each audit |
 | `<worktrees folder>/<workspace-slug>/` | [Environment](../guides/environments.mdx) worktrees, outside the repository |
 
 ## Editing by hand

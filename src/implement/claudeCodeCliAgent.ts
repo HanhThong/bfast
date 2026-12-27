@@ -144,7 +144,7 @@ export class ClaudeCodeCliAgent implements CodingAgent {
 		const cwd = this.context.workspaceFolder() as string;
 
 		this.deps.openTerminal({
-			name: `Claude Code — ${request.ticketId}`,
+			name: `Claude Code — ${request.label}`,
 			cwd,
 			line: claudeCliHandoffLine(request.message)
 		});

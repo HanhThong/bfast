@@ -17,6 +17,8 @@ Two build outputs, two toolchains:
 ## Commands
 
 - `npm run compile` — both halves (`compile:tsc` then `compile:web`)
+- `npm run skills` — clones the audit skills (git submodules under `vendor/`) that are not there yet, and writes
+  `out/auditSkills.json`; `compile:tsc` and `watch:tsc` start with it
 - `npm run typecheck:web` — type-check the webview only (esbuild does not type-check)
 - `npm run watch:tsc` / `npm run watch:web` — the two watchers; the default VS Code build task `watch`
   runs them in parallel, and F5 ("Run Extension") depends on it
@@ -28,7 +30,9 @@ Two build outputs, two toolchains:
 - `npm run test:unit` — the suites that need no VS Code, in plain Node (seconds, not a window launch).
   Which suites those are is computed, not named: a compiled test is a unit test exactly when nothing
   it requires reaches `vscode` ([scripts/run-unit-tests.js](scripts/run-unit-tests.js) `--list` says)
-- `npm run package` — production build (minified webview, no sourcemaps)
+- `npm run package` — production build (minified webview, no sourcemaps), which also writes
+  `THIRD_PARTY_NOTICES.txt`: of what the bundles hold, only the packages `package.json` names, never what those bring
+  along. It fails on a named package with no license to quote
 
 ## Keeping the web docs current
 
@@ -61,12 +65,12 @@ src/
   extension.ts      the composition root — which modules exist and what each is handed (~130 lines)
   modules/          one `activate<Feature>(core, deps)` per feature: builds its stores, views, commands
                     and serializers; `onSettingsApplied` is its reaction to a settings read
-  platform/         `vscode`-free and shared by every feature: runProcess, shellCommand, idleWatchdog,
-                    semaphore, providerRegistry, errors, exhaustive, workspaceSlug
+  platform/         `vscode`-free and shared by every feature: runProcess, shellCommand, idleWatchdog, freeSubnet,
+                    composeNetworks, semaphore, providerRegistry, errors, exhaustive, workspaceSlug
   host/             `vscode` glue with no feature of its own: workspaceContext, pollWhileVisible,
                     outputProgress, revivable, webviewHtml
   shared/           the host ↔ webview seam, Node-free; `shared/protocol/` is one module per concern
-  ai/ board/ commit/ data/ design/ environments/ implement/ mcp/ scan/ settings/ testing/   the features
+  ai/ audit/ board/ commit/ data/ design/ environments/ implement/ mcp/ scan/ settings/ testing/   the features
   webview/          React, its own tsconfig and bundler
 ```
 
@@ -156,7 +160,7 @@ activity bar icon (media/bfast.svg) → view container "bfast" → view "bfast.s
 
 view "bfast.scan" (third section — see docs/scan/ and **Code Quality** below)
   ScanTreeProvider ← ScanServerStore ← configuredScanProvider() (sonarqube)
-    server row + endpoint + credential + recent runs; Deploy/Start → store.setup(): deploy →
+    server row + endpoint + credential + recent runs; under it AuditTree's rows (docs/audit/); Deploy/Start → store.setup(): deploy →
     start → provision as one gesture, each step skipped when done
     right-click an environment → bfast.runScan → ScanPanel (webview tab) → scanRunner
       (scans that environment's worktree; Scan Workspace on the title bar scans the repo)
@@ -931,8 +935,12 @@ skill — and is the single address for "what actually gets sent".
     file still exists is a second place for that answer to be wrong, so the run reports and the user
     unticks — the generate tab's rule, reaching the same conclusion. The description tab is offered
     nothing, because it has no second press to refine: its whole text goes into every prompt already.
-  - **Credentials only ever live in `vscode.SecretStorage`** (`bfast.setAiApiKey` /
-    `bfast.setAiOauthToken`), falling back to ambient `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN`.
+  - **BFAST takes API keys and never the sign-in of a Claude plan**, not a token of `claude setup-token` either:
+    Anthropic does not let another product collect, store or pass one on. **docs/ai/sign-in.md is the spec.** A user's
+    plan works through the `claude` CLI, which signs itself in. `bfast.setVmApiKey` is a key for Isolated VM audits
+    alone, since the CLI uses `bfast.setAiApiKey`'s in place of the plan.
+  - **Credentials only ever live in `vscode.SecretStorage`** (`bfast.setAiApiKey`), falling back to ambient
+    `ANTHROPIC_API_KEY`.
     `BfastSettings` deliberately has *no* field one could be typed into — `bfast.json` is committed to
     git. They reach a child only via `options.env` / `spawn`'s `env`; never assign to `process.env`, which
     is shared with every other extension in the window.
@@ -1164,6 +1172,11 @@ skill — and is the single address for "what actually gets sent".
     inventory. Writes go through a **per-environment queue** (the `FileTicketStore.write` shape), so
     Start can never race Stop on one environment; the `active` counter, decremented in a `finally`,
     is the busy truth — the queue map lingers after settling and must not be used for that.
+  - **Every `up` BFAST runs goes through `networkOverride`** ([composeNetworks.ts](src/platform/composeNetworks.ts),
+    also in `masterStack` and SonarQube's Start): Docker once gave a new network the range of the user's own SSH
+    client and cut them off. It answers `undefined` unless somebody connected is in Docker's pools; else a
+    compose file for `--file -`. **An existing network must be asked for as it is** (the `bfast.subnet` label),
+    since Compose stops every container on a network whose addresses differ. A new `up` needs it too.
   - **Create is not Start**, a create-failure cleanup removes the half-made worktree only because the
     marker never landed (nothing user-visible existed), and Delete destroys the stack **with its
     volumes** then the worktree but **keeps the branch**. A cancelled or failed operation rolls
@@ -1620,6 +1633,84 @@ skill — and is the single address for "what actually gets sent".
     and a second copy is exactly the drift that would let a Windows quoting fix reach only one.
     [commandTemplate.ts](src/settings/commandTemplate.ts) is the same move for the `{{token}}`
     grammar — one reader for the form's warning and the runner's substitution.
+- **Security reviews and audits** (`src/audit/`) — two features, *Security Review* and *Security Audit*, over the
+  security-audit skill by Cloudflare, Inc. Their name is never part of a name of ours (docs/audit/README.md says why);
+  `SkillCredit` under the title of every screen names and links the skill, and an audit's setup starts with choosing it
+  (`AUDIT_SKILLS` in [auditSkills.ts](src/audit/auditSkills.ts), one row today; docs/audit/skill.md §Adding a skill).
+  **`docs/audit/` is the spec**, and its delivery order says what is left. **A review**: `runReview`
+  ([reviewRunner.ts](src/audit/reviewRunner.ts), `vscode`-free, never rejects) is build → review →
+  check → gate: [auditScripts.ts](src/audit/auditScripts.ts) runs two scripts of the skill, a **git
+  submodule** at `vendor/security-audit-skill/` (never a copy, never edited: the build refuses one with changes), and one read-only `AiProvider` run sits between them. The model never decides the
+  verdict: the gate's exit code does, and only with a `result.json` beside it, since Node's own crash is
+  exit `1` too. [reviewTarget.ts](src/audit/reviewTarget.ts) picks the checkout and the base — first the
+  marker's `baseRef`, which `EnvironmentStore.create` records only for a branch it minted.
+  [reviewStore.ts](src/audit/reviewStore.ts) files runs in the **source repository's**
+  `.bfast/security/`, which ignores itself and is closed to other users ([securityFolder.ts](src/audit/securityFolder.ts)). `history.md` gets counts and never a finding's title, file
+  or category, because it is committed; a test holds that. `AiRequest.tools` is what the run is
+  *offered*, beside `ALLOWED_TOOLS`, which is what it may use.
+  The tab is [reviewPanel.ts](src/audit/reviewPanel.ts) (one per target, a run only ever started by its
+  **Review** button) over [reviewApp.tsx](src/webview/components/reviewApp.tsx); a reloaded window reads the
+  last finished review back from disk. Its setup screen is `previewReview`, which builds the real packet in
+  a temp folder, so it cannot promise what a run would not do. Every sentence for an outcome is in the
+  Node-free [reviewText.ts](src/audit/reviewText.ts), shared by the tab and the sidebar row. **The output
+  channel never gets a finding**: what the agent thinks or writes goes to the tab alone (`agentLine`). The
+  rows are [auditTree.ts](src/audit/auditTree.ts), handed to `ScanTreeProvider` as `audit()`, and a path a
+  finding names opens only through `openReported` ([host/openReported.ts](src/host/openReported.ts)),
+  which the scan tab shares. `bfast.openSettings` takes a `SettingsPlace` to open the form on.
+  **An audit** is the *coding agent's* run, not BFAST's: [auditSession.ts](src/audit/auditSession.ts)
+  (`vscode`-free, one per window, one audit at a time) prepares, hands over through `implement`'s
+  `CodingAgent`, then **polls** `.bfast/security/audit/<runId>/` once a second whether or not a tab is
+  open, and `resume()` picks up after a reload — everything a run needs is on disk
+  (`audit.json` is BFAST's, the rest the agent's). **After a lost remote connection two windows are alive
+  for one run**, so `audit.json` names its `window`: the new one takes it over, the old one lets go at its
+  next look, and `handedOverAt` is saved *before* `agent.open`, which never answers in a window nobody sees.
+  Do not move it after. A run ends inside `settle()`, which keeps `live` until the copy is gone and `audit.json` is
+  saved, and puts the run back when either fails: clear `live` earlier and a look or a new audit runs beside the end of
+  the old one. What the agents do right now comes from Claude Code's own session record, followed by
+  [agentLog.ts](src/audit/agentLog.ts): an undocumented format, so it may only ever *add* to the screen. [auditPanel.ts](src/audit/auditPanel.ts) only sends the
+  whole screen ([auditView.ts](src/audit/auditView.ts)). Nothing is drawn as a finding until the skill's
+  own validators, run by [auditStore.ts](src/audit/auditStore.ts), pass the file (`checkedFindings`), and
+  "could not be run" is never a pass; tests hold both. What can be done about a finding is one component
+  (`Actions` in [auditResults.tsx](src/webview/components/auditResults.tsx)) for confirmed and unproven alike; an
+  unproven one has no severity, only the agent's guess from `if-proven.json`, which must never look like one.
+  **The sandbox** ([src/audit/sandbox/](src/audit/sandbox/)) is a second copy of the stack, never an
+  environment: [composeCopy.ts](src/audit/sandbox/composeCopy.ts) writes a *new* compose file from an
+  **allow-list** (an unlisted key refuses the stack; do not turn it into a deny-list), nothing of the
+  machine is mounted, **the user's compose files are read by Compose in a container that holds only the copy**
+  (never on the host: it follows links, `include` and `extends` anywhere), no link that leads out is
+  copied, everything carries the `bfast.audit` label, and only the label decides what is
+  removed. Its network's range comes from [freeSubnet.ts](src/platform/freeSubnet.ts) and never from Docker,
+  which once took the range of the person who had started the audit over SSH and cut them off. `seal()` in [sandboxRunner.ts](src/audit/sandbox/sandboxRunner.ts) swaps the network for an
+  internal one **with the same name, subnet and addresses**: nginx resolves its upstream once, and with new
+  addresses it answered 502 for ever, which looks like an app that held. The agent's only way in is
+  [audit/sandbox.cjs](audit/sandbox.cjs) — at the repo root because `src/` is not packaged, plain Node, no
+  dependency, trusts no file and re-checks the seal before every command. An attack is a kept script
+  whose exit code answers (`10` shown, `11` not shown, anything else is *broke*);
+  [replay.ts](src/audit/sandbox/replay.ts) runs it again on a fresh copy, and reports *not shown* only
+  after a second try alone on another one. A script that *broke* is run again on the same copy until that is
+  three minutes old: a service with no health check gives no other sign that it is still starting.
+  **There are two modes** (`AuditSetup.mode`, `audit.cloudflare.mode`): all of the above is `local-docker`, and
+  `isolated-vm` puts the same copy *and the agents* in a KVM machine (docs/audit/isolated-vm.md is the spec). `AuditSession`
+  picks between `engine` and `vm` by the run's `mode`; [isolatedVm.ts](src/audit/vm/isolatedVm.ts) is a `SandboxEngine` plus
+  `handOver`/`pull`, and calls the very `buildSandbox` above with `dockerHost` set to a [tunnel](src/audit/vm/tunnel.ts)
+  through `docker exec`. QEMU runs in a container with no capability ([audit/vm/](audit/vm/)): nothing is installed, no
+  network is made. The isolation is **outside** the machine, and must stay there: `Machine.lock()` disconnects that
+  container from Docker's network, and `gate.cjs` in a second one is the only way out. The gate is an
+  **allow-list**: it drops every credential from inside, puts the user's there, and refuses a message that has Anthropic
+  fetch something, since that is a way out as well. The agents hold a placeholder. **The agent limit is a hook** in managed settings
+  (`agent-limit.cjs`); Local Docker can only warn, and `agentPermissions.ts` says when Claude Code would not ask there. `savevm`/`loadvm` is what
+  `fresh()` means there, so a roll-back keeps the sandbox's id. Everything `files.cjs` answers is untrusted
+  ([results.ts](src/audit/vm/results.ts)). A file named in `DISK_FILES` decides the disk: change one, and every user's next
+  audit takes four minutes longer. `sandbox.cjs` reads its journal's place from the environment only when the label
+  is missing.
+  **Another branch** ([branchCode.ts](src/audit/branchCode.ts)) is its last commit in a detached worktree at
+  `<worktrees root>/audit/`, outside the workspace and with hooks off (husky keeps them among the branch's own
+  files); the open branch is the folder as it is. So `target.checkout` is not always the repository, the
+  validators' answers are kept in `audit.json` by hash (that code is gone afterwards), and a finding's place
+  opens through [codeAtCommit.ts](src/host/codeAtCommit.ts). **The copy has a row in Environments**
+  (`AuditSession.copies()` → [auditCopy.ts](src/environments/auditCopy.ts)): a view, never an environment, so
+  its `contextValue` must match no `environment:` clause; a test evaluates the manifest's own. A change to any of this needs a run against real Docker, with
+  the lists of containers, volumes, networks and images compared before and after.
 - **Implement** — right-click any ticket → `bfast.implement` (menu group `6_implement@1`, gated on
   `viewItem =~ /^ticket:/`, hidden from the palette): BFAST builds a prompt for the ticket — a
   different template per ticket type — writes it to `.bfast/implement/prompts/<id>.md`, and hands
@@ -1901,7 +1992,8 @@ skill — and is the single address for "what actually gets sent".
   default model, agents, language, turns, idle timeout, agents-at-once — the model sits right under
   the provider, above the long agents list, because it is the one field every run reads), **Design** (design styles as the skills
   that draw them — nothing here is written to `bfast.json`), **Environments**, **Tests**
-  (command template, working directory, tests-at-once, idle timeout), **Scan**, **Implement**
+  (command template, working directory, tests-at-once, idle timeout), **Scan** (SonarQube, and a
+  section for `audit.cloudflare`), **Implement**
   (the coding agent, and the four prompt templates as files with an **Open** button) and
   **MCP server** (on/off, port, reach, the functions on offer, and the live status). All panels stay mounted with one `hidden`, rather than only the selected one
   being rendered: the form edits a single `BfastSettings` object and Save writes all of it, so switching
@@ -1960,6 +2052,10 @@ skill — and is the single address for "what actually gets sent".
   extension did, and Claude Code refuses a bad one at the **first request**, not at save. Reading stays
   `optionalText` — any non-blank string a hand-edited file holds loads — and there is no `default`
   entry, since absent already means the provider's default.
+  **`ai.effort`** is the model's twin — the same pickers, the same per-tab override, `aiEffort` as the
+  one address for the precedence — with two differences: `isEffortLevel` **is** a membership test,
+  since the five levels are the protocol's, and a model whose `ModelOption.effort` is empty gets
+  nothing sent while the stored pick stays. docs/ai/effort.md is the spec.
   **`ai.concurrency`** follows `maxTurns` exactly — forgiving on the way in, refused on the way out,
   omitted when absent. It is the one setting that means nothing to the board: a board has a single
   description to write, so it applies only to the generate tab's fan-out, where each unit is a whole

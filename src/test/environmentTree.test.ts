@@ -7,6 +7,7 @@ import type {
 	EnvironmentProvider
 } from '../environments/environmentProvider';
 import { EnvironmentStore } from '../environments/environmentStore';
+import type { AuditCopy } from '../environments/auditCopy';
 import { K8sProvider } from '../environments/k8sProvider';
 import type { EnvironmentsSettings } from '../settings/environmentSettings';
 import { EnvironmentTreeProvider } from '../environments/environmentTreeProvider';
@@ -390,10 +391,93 @@ suite('Environment section polling', () => {
 		assert.strictEqual(fired(), firedAfterRefresh, 'the older read must not repaint over the newer one');
 	});
 
+	test('the copy an audit attacks has a row, with logs to read and nothing to start or stop', async () => {
+		const store = new FakeStore();
+		let copies: AuditCopy[] | Error = [];
+		const tree = new EnvironmentTreeProvider({
+			environments: store as unknown as EnvironmentStore,
+			tickets: new MockTicketStore(),
+			auditCopies: async () => {
+				if (copies instanceof Error) {
+					throw copies;
+				}
+				return copies;
+			}
+		});
+		tree.setConfigured(true);
+		let fired = 0;
+		tree.onDidChangeTreeData(() => fired++);
+		await tree.getChildren();
+
+		const copy: AuditCopy = {
+			projectName: 'bfast-audit-1f-2',
+			runId: 'r1',
+			label: 'app',
+			createdAt: '2026-12-24T15:11:47.492Z',
+			branch: 'feat/login',
+			state: 'running',
+			about: 'Running · under attack'
+		};
+		copies = [copy];
+		await tree.poll();
+		assert.strictEqual(fired, 1, 'it shows up by itself');
+		const [, row] = await tree.getChildren();
+		const item = tree.getTreeItem(row);
+		assert.deepStrictEqual([item.label, item.description], ['Audit of app', 'Running · under attack']);
+		assert.strictEqual(item.contextValue, 'auditCopy:running');
+		assert.strictEqual(item.command?.command, 'bfast.openSecurityAudit');
+		assert.strictEqual((item.command?.arguments?.[0] as { runId: string }).runId, 'r1');
+
+		const [container] = await tree.getChildren(row);
+		assert.ok(container.kind === 'container');
+		assert.strictEqual(container.environment.projectName, 'bfast-audit-1f-2');
+		const inside = tree.getTreeItem(container);
+		assert.strictEqual(inside.contextValue, 'auditContainer');
+		assert.strictEqual(inside.command?.command, 'bfast.openContainerLog');
+
+		const calls = store.containerCalls;
+		await tree.poll();
+		assert.strictEqual(store.containerCalls, calls + 1, 'an open row is kept up to date');
+
+		copies = [{ ...copy, projectName: 'bfast-audit-1f-3', vm: true }];
+		tree.refresh();
+		const [, machine] = await tree.getChildren();
+		const asked = store.containerCalls;
+		assert.deepStrictEqual((await tree.getChildren(machine)).map((node) => node.kind), ['note']);
+		assert.strictEqual(store.containerCalls, asked, 'its containers are not this Docker’s to list');
+
+		copies = new Error('no Docker');
+		await tree.poll();
+		assert.strictEqual((await tree.getChildren()).length, 1, 'the environments are there without it');
+	});
+
+	test('no gesture of an environment reaches a copy but reading a log', () => {
+		const extension = vscode.extensions.all.find((candidate) => candidate.id.endsWith('.bfast'));
+		const menu = (
+			extension?.packageJSON.contributes.menus as Record<string, { command: string; when: string }[]>
+		)['view/item/context'].filter(({ when }) => when.includes('bfast.environments'));
+		const offered = (viewItem: string): string[] =>
+			[
+				...new Set(
+					menu
+						.filter(({ when }) => {
+							const pattern = /viewItem =~ \/(.+)\/$/.exec(when)?.[1];
+							return pattern ? new RegExp(pattern).test(viewItem) : when.endsWith(`viewItem == ${viewItem}`);
+						})
+						.map(({ command }) => command)
+				)
+			].sort();
+		assert.deepStrictEqual(offered('auditCopy:running'), ['bfast.openSecurityAudit']);
+		assert.deepStrictEqual(offered('auditCopy:preparing'), ['bfast.openSecurityAudit']);
+		assert.deepStrictEqual(offered('auditCopy:left'), ['bfast.openSecurityAudit', 'bfast.removeAuditSandbox']);
+		assert.deepStrictEqual(offered('auditContainer'), ['bfast.openContainerLog']);
+		assert.deepStrictEqual(offered('environmentContainer'), ['bfast.openContainerLog', 'bfast.restartContainer']);
+	});
+
 	test('a collapsed environment costs no container listing per poll', async () => {
 		const { store, tree } = setup();
-		await paint(tree);
-		tree.setExpanded('master', false);
+		const { roots } = await paint(tree);
+		tree.setExpanded(roots[0], false);
 
 		const calls = store.containerCalls;
 		await tree.poll();

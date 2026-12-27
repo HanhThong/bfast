@@ -74,7 +74,8 @@ export type GitOutput = (text: string, channel: 'stdout' | 'stderr') => void;
 /**
  * Adds the worktree on `branch`, minting the branch when it does not exist
  * yet and reusing it when it does — a re-created environment lands back on
- * the story's branch, commits and all.
+ * the story's branch, commits and all. Answers whether the branch is new, which
+ * is the only time the caller knows what it was cut from.
  */
 export async function addWorktree(
 	runner: ProcessRunner,
@@ -82,9 +83,10 @@ export async function addWorktree(
 	path: string,
 	branch: string,
 	onOutput?: GitOutput
-): Promise<void> {
+): Promise<{ createdBranch: boolean }> {
 	try {
 		await git(runner, repoRoot, worktreeAddArgs(path, branch, true), onOutput);
+		return { createdBranch: true };
 	} catch (error) {
 		// `-b` refuses an existing branch with "a branch named '…' already
 		// exists"; retry reusing it. The match is deliberately narrower than
@@ -93,7 +95,7 @@ export async function addWorktree(
 		// other failure — including the retry's own — surfaces as git-error.
 		if (error instanceof EnvironmentError && /branch.*already exists/i.test(error.message)) {
 			await git(runner, repoRoot, worktreeAddArgs(path, branch, false), onOutput);
-			return;
+			return { createdBranch: false };
 		}
 		throw error;
 	}

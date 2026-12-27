@@ -1,0 +1,336 @@
+---
+title: Security audit
+sidebar_label: Security audit (experimental)
+---
+
+# Security audit
+
+:::danger[Experimental]
+This feature is still being tested. Consider carefully before you use it.
+:::
+
+A security audit attacks your app to find out what is wrong with it. BFAST makes a sealed copy of your
+stack, your coding agent attacks that copy, and you watch every attack while it runs. Afterwards BFAST
+runs the attacks that worked once more itself, so a confirmed finding is one you can see happen.
+
+For your first one, follow this page from top to bottom: [prepare](#before-you-start),
+[check](#check-this-first), [run it](#run-an-audit), [read the results](#read-the-results), [fix a finding](#fix-a-finding-and-check-the-fix).
+To audit code you do not trust, read [Isolated VM](#choose-where-it-runs) as well.
+
+![An audit while it runs: the phases, what runs right now, four attacks with their answers, and the output and script of the one that showed a defect](/img/screens/security-audit-running.png)
+
+| | [Security review](./security-review.mdx) | Security audit |
+|---|---|---|
+| Looks at | one change | the repository, or the folders you choose, on any branch |
+| Runs your code | never | in a sealed copy |
+| Takes | minutes | from half an hour to several hours |
+| Done by | the AI assistant | your coding agent, in its own session |
+
+An audit follows a **skill**, the method its agents work by. You choose it when you start one. There is one for now:
+the open-source [security-audit-skill](https://github.com/cloudflare/security-audit-skill) by Cloudflare, Inc. It ships
+with BFAST, so there is nothing to install. Nothing is sent to Cloudflare, and BFAST is not affiliated with them.
+
+:::warning[Only audit what you may test]
+Audit code that you own, or that its owner has given you written permission to test. Use a finding or
+an attack script only against the sealed copy or a system you have that permission for. You are
+responsible for how you use them; see the [disclaimer](../reference/disclaimer.mdx).
+:::
+
+## Before you start
+
+- **A coding agent**: the one set under [Implement](./implement.mdx). An [Isolated VM](#isolated-vm) brings its
+  own.
+- **Docker on this machine**, and [environments](./environments.mdx) set up for Docker Compose. The
+  copy is made from the same compose files. Your environment does not have to be running.
+- **A file of made-up values, if your app needs a `.env`.** Yours is not copied. Name the file under
+  **Test values for the copy**: BFAST settings → **Scan** → **Security reviews and
+  audits** → **Sandbox**.
+- **Time and usage.** An audit starts many agents, on your plan or on your API key. Three audits of whole, middle-sized projects, with
+  the limit at 40, started 19 to 26 agents and took between 70 minutes and two hours. Start with one folder.
+
+Without Docker an audit still runs, but the agents only read the code and nothing can be confirmed.
+
+**Your app is sealed off, the agents are not.** In Local Docker they run on your machine with your permissions, like
+any session of your coding agent. For code you do not trust, use an [Isolated VM](#choose-where-it-runs).
+
+### Check this first
+
+Before you start an audit, make sure of this:
+
+- **You have permission to test this code.** It is yours, or its owner has agreed in writing.
+- **Nothing important depends on this machine.** Do not audit on a server that people use, or on a machine with
+  data you cannot lose.
+- **Your work is committed and pushed**, so that you can get it back.
+- **Your coding agent asks before it runs a command.** Claude Code does not, unless you tell it to: it starts in *auto*
+  mode. The setup screen says when it may not ask, and which setting is the reason. Switch it to *Manual* mode before
+  you press Enter. This does not matter in an Isolated VM.
+- **No real secret is committed.** Committed files are in the copy, and what the agents read is sent to the AI
+  provider.
+- **You start small**: one folder, **Quick**, and somebody there to answer the agent.
+
+The agents send what they read to your AI provider, like any session of your coding agent, in an Isolated VM too. On a
+personal Claude plan (Free, Pro, Max or Ultra), it can be used to train models if your privacy settings allow that. With
+an API key, or on a Team or Enterprise plan, it is not, unless your organization agreed to it. For a customer's code, use
+one of those. [What Anthropic says](https://code.claude.com/docs/en/data-usage)
+
+Afterwards, check each finding yourself before you change code or tell anybody about it.
+
+## Run an audit
+
+### 1. Open the setup screen
+
+In **Code Quality**, hover **Audits** and click ▷, or run **BFAST: Security Audit…** from the palette.
+
+![The Audits row in Code Quality, with its ▷ button](/img/screens/security-audit-start.png)
+
+### 2. Choose what to audit
+
+For a first audit pick one folder under **Scope** and leave the rest as it is. In Local
+Docker the screen repeats the checks that protect your machine, from [the list above](#check-this-first).
+
+![The setup screen: what to check first, the skill with its link, where it runs, the branch, what it takes and Prepare](/img/screens/security-audit-choose.png)
+
+| Choice | First time | Means |
+|---|---|---|
+| **Skill** | security-audit-skill | The method the agents follow. The link opens it on GitHub, at the version this audit uses. |
+| **Where it runs** | Local Docker | The agents work on your machine, or in [a virtual machine](#choose-where-it-runs) |
+| **Branch** | The one you have open | With work you have not committed yet. For [another branch](#audit-another-branch), its last commit |
+| **Scope** | One folder or service | What is audited. [Services](./run-tests.mdx) from your test settings are offered by name. The rest is recorded as not looked at. |
+| **Depth** | Quick | **Quick** makes one pass, **Standard** goes on until a check finds no gap, **Deep** also uses separate agents to validate and to verify |
+| **Agent limit** | 40 | The most agents the audit may start, 7 to 300. Below the estimate, it covers part of the scope and says which. [Who holds it to that](#the-agent-limit) |
+| **Sandbox** | On | Attack a sealed copy. An Isolated VM always does |
+
+**What it takes** gives an estimate. When the screen lists committed files that may hold a secret, look at them:
+the agents will see them, and **Prepare** is your consent.
+
+### 3. Click Prepare
+
+BFAST copies the code, starts the copy, cuts its network off and checks that it is sealed. This takes about as
+long as starting an environment. If the copy cannot be made, the tab says why and asks whether to continue
+without it. Then the agents only read the code.
+
+### 4. Press Enter in your coding agent
+
+It opens with one sentence filled in, and nothing runs before you press Enter. Then it may ask you two things.
+Answer in the agent, not in BFAST:
+
+- **How many agents it may start.** Agree, or give another number.
+- **Whether it may run a command**, in Local Docker only. Allow exactly the one the tab shows,
+  `node …/sandbox.cjs` and the sandbox's name, and not `node` in general. **Refuse `docker`**: the agent never needs it, and it would reach the rest of
+  your machine.
+
+![The audit's tab while it waits: nothing runs yet, and the sentence that was filled in](/img/screens/security-audit-handover.png)
+
+### 5. Watch, or do something else
+
+You can close the tab and come back: click the audit under **Audits**. **Keep VS Code open**, because your coding
+agent runs inside it and stops with it. Only in an [Isolated VM](#isolated-vm) does it go on. [Watch it](#watch-it)
+says what the screen shows.
+
+#### The agent limit
+
+The agent is told the limit, and mostly keeps to it. When it does not:
+
+- **In Local Docker** BFAST warns you, and cannot stop it. Stop it in your coding agent.
+- **In an Isolated VM** every agent over the limit is refused before it starts. Should that be got around, BFAST cuts the
+  audit off from Claude.
+
+If a remote window loses its connection meanwhile, open the folder again. The audit goes on there, even one
+that was still being prepared. When the agent did not get to open, the tab offers **Open … again**.
+
+### 6. Wait for the replay
+
+When the agent is done, BFAST builds a fresh copy and runs every confirmed attack again, without any agent. That
+takes a few minutes. Then the results open.
+
+## Watch it
+
+The line above the views says what is running now and for how long. When Claude Code stops, its last words
+stand there instead: most often it asks how many agents it may start. Answer in Claude Code.
+
+![Activity: the line that says what runs now, and every step of Claude Code and the three agents it started. The copy has a row in Environments](/img/screens/security-audit-activity.png)
+
+| View | Shows |
+|---|---|
+| **Activity** | Every step of Claude Code and of the agents it started, as it happens. Pick one to see only its steps. |
+| **Attacks** | What is being tried and what came of it, with the script and its output |
+| **Coverage** | Which parts of the app were looked at, and for what |
+| **Sandbox log** | Every command that ran in the copy |
+
+**Activity** is read from the record Claude Code keeps of the session on your machine. If it is missing, the
+other views still work, from the files the audit writes.
+
+| An attack is | When |
+|---|---|
+| **Defect shown** | It worked. Not a finding yet: a second agent checks it. |
+| **Not shown** | It ran as intended, and the app held |
+| **Script broke** | It did not get as far as an answer. This says nothing about the app. |
+
+**End audit** removes the copy and stops watching. It cannot stop an agent on your machine: do that in its own
+tab. One in an Isolated VM goes with the machine.
+
+The copy itself is in the [Environments](./environments.mdx#the-environments-section) section while it exists,
+as **Audit of …**. Open the row to see its containers, and click one to follow its log. Clicking the row opens
+the audit. It has no **Start**, **Stop** or **Delete**: BFAST makes the copy and removes it. The containers in an
+Isolated VM are not listed there.
+
+## Read the results
+
+![The results: one confirmed finding that BFAST reproduced, with its path through the code, how to reproduce it and what the attack printed](/img/screens/security-audit-results.png)
+
+| Verdict | Means |
+|---|---|
+| **Confirmed** | The attack worked, and a second agent checked it |
+| **Needs validation** | Plausible, but something stopped the proof. It says what, and how to settle it. |
+| **Rejected** | Looked at and refuted |
+
+Only a confirmed finding has a severity. One that needs validation shows the agent's guess in a dashed
+outline, **HIGH?** or **HIGH IF PROVEN**, so that you know which to settle first. **UNPROVEN** means that the
+agent made none, as in audits from before BFAST asked for it.
+
+![A finding that needs validation: MEDIUM IF PROVEN in a dashed outline, what stopped the proof, how to settle it, and the same buttons as a confirmed one](/img/screens/security-audit-unproven.png)
+
+When the agent is done, BFAST builds a fresh copy and runs every confirmed attack again, without any
+agent:
+
+| BFAST says | Means |
+|---|---|
+| **Reproduced** | It worked again. Fix it. |
+| **Did not reproduce** | It did not, not even alone on another fresh copy. It may depend on timing, or be wrong. Look at both outputs, and click **Reproduce** once more before you change code. |
+| **Could not be replayed** | The script broke, also after BFAST had given the app three minutes to start. This says nothing about the defect. Open the script to see where it stops. |
+| **Not replayed** | You skipped it, or the copy was gone. Click **Reproduce**. |
+
+:::caution
+*No findings* does not mean *safe*. An audit can miss defects, and it says nothing about the parts it did not
+look at. Click **Show coverage** in the results to see which parts those are.
+:::
+
+## Fix a finding, and check the fix
+
+Confirmed findings and those that need validation have the same buttons.
+
+1. Click **Fix with** your coding agent. It opens with the finding, as in [Implement](./implement.mdx). If
+   the finding is not proven, the agent is asked to settle first whether it is real, and to change nothing
+   if it is not.
+2. When the code is changed, click **Reproduce**. BFAST runs the same attack on the code as it is now, in
+   a new sealed copy. No agent, no tokens. On the branch you have open you do not have to commit first. If the audit was
+   of [another branch](#audit-another-branch), open that branch and fix it there; otherwise its last commit is used.
+
+| Answer | Means |
+|---|---|
+| **No longer shows** | This attack does not work any more. Another way to the same defect may still be open. |
+| **Still shows** | The defect is still there |
+| **Could not be run** | The script broke, for example because the address changed. This is not a pass. |
+
+**Runs** lists every answer so far with its commit. To run all confirmed attacks of an audit again,
+right-click it → **Reproduce Findings**.
+
+**Reproduce** needs an attack that worked in the audit. A finding that needs validation often has none. Where
+it has one, that attack shows only a part of the finding.
+
+**Create ticket…** makes a story of the finding, under an epic you pick. It asks first, because the
+ticket says how to use the defect and is committed with your tracker.
+
+## Choose where it runs
+
+| | **Local Docker** | **Isolated VM** |
+|---|---|---|
+| Your app is attacked in | a sealed copy on this machine | a sealed copy in a virtual machine |
+| The agents run | on this machine, with your permissions | in the same virtual machine |
+| What they can reach | whatever you can | Claude, and nothing else |
+| They ask before they act | as your coding agent does | no, since nothing they do reaches you |
+| Good for | your own code | code you do not trust |
+| Needs | Docker | Docker on Linux with KVM, and [an Anthropic API key](#isolated-vm) |
+
+Both do the same audit, with the same screens. Pick one under **Where it runs** on the setup screen. The one
+it starts on is a [setting](../reference/settings.mdx#audit).
+
+![The setup screen with Isolated VM chosen under Where it runs: it asks for an Anthropic API key, and Prepare waits](/img/screens/security-audit-setup.png)
+
+### Isolated VM
+
+BFAST starts a Debian virtual machine on your machine with KVM, builds your stack in it, and takes its network
+away before the agents come in. When the audit ends the machine is deleted. This mode has hardly been tried
+with the real Claude yet.
+
+**You need**
+
+- Docker on a 64-bit Intel or AMD Linux machine that has KVM (`/dev/kvm`). On a rented server, nested
+  virtualization has to be switched on. BFAST installs nothing on the machine and needs no `sudo`.
+- 12 GB of free disk, and 4 GB more the first time.
+- An Anthropic API key. You pay for what the audit uses, so give the key a spending limit:
+  1. Make a key in the [Claude Console](https://platform.claude.com/). Max, Ultra and Team plans
+     [include API credits](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans)
+     each month.
+  2. Click **add it here** on the setup screen, or run **BFAST: Set API Key for Isolated VM**. It is used for these
+     audits only, and stays outside the machine.
+
+  Your Claude plan does not work here: Anthropic does not let another tool
+  [keep its sign-in or pass it on](https://code.claude.com/docs/en/legal-and-compliance).
+
+**What is different**
+
+- **The first audit takes about four minutes longer**, to make the machine's disk with Debian, Docker and Claude
+  Code. Later ones start from it.
+- After **Prepare**, Claude Code opens in a **terminal**. Press Enter there. Closing that terminal does not stop
+  the audit; **Open Claude Code** in the audit's tab brings it back.
+- Always Claude Code, whatever [Implement](./implement.mdx) is set to.
+- BFAST does not rebuild your stack to run an attack again. It rolls the machine back to how it was before the
+  agents came, which takes seconds.
+- **End audit** ends Claude Code too, since the machine goes.
+
+**What stays open**: the code the agents read is sent to Claude, as in any session. And while your stack is being
+built the machine has the Internet, to download packages. It cannot reach your machine or your network even
+then.
+
+To free the disk space again, run **BFAST: Remove the Isolated VM Disk…**.
+
+## Audit another branch
+
+Pick it under **Branch**. The list has your local branches and the remote ones git knows; run `git fetch` for
+newer ones. Nothing switches: BFAST checks the branch's last commit out in a folder of its own, and you can go
+on working meanwhile.
+
+- **Only what is committed is audited.** When the branch is open in an environment with work that is not
+  committed, the screen says where. Commit it first if it should be audited.
+- **Your coding agent may ask before it reads that folder**, because it is outside the one that is open. The
+  tab shows the path. Allow it for the session.
+- The stack is made from the branch's compose files, with the environment settings of the folder you have open.
+- A file a finding names opens read-only, as it was in that commit.
+- **Reproduce** runs on the branch's last commit, so commit a fix there before you check it.
+
+## The sealed copy
+
+- It shares nothing with your environments: its own containers, volumes, network and images.
+- On Linux its network gets addresses that nothing on the machine uses and nobody is connected from, so
+  starting it does not cut a remote session.
+- It has no Internet, and reaches no service of your machine. BFAST tests this from every container
+  before the first attack.
+- Files git ignores are left out, so your `.env` is not in it. A secret that is **committed** is: the
+  setup screen lists files that look like one.
+- A link that leads out of the repository is left out as well, and the tab's log names it.
+- It is removed when the audit ends. If one is left over, right-click it in **Environments**, or its audit →
+  **Remove Sandbox**.
+- It takes at most half of Docker's memory, and stops below 5 GB of free disk.
+
+A stack that does not start without a `.env` needs a file of made-up values: set **Test values for the
+copy** in the settings. A compose file with a setting that cannot be sealed, such as `privileged` or a
+mounted Docker socket, is refused, and the tab names the service and the setting.
+
+In **Local Docker** the agent itself is not in the sandbox. It runs on your machine with the permissions you give
+it, like any other session. And a container is not a virtual machine, so audit your own code this way. For code
+you do not trust there is the [Isolated VM](#isolated-vm).
+
+## Where audits are kept
+
+In `.bfast/security/audit/` of the folder that is open. It lists open defects and how to use them, so git ignores
+it and other users of the machine cannot open it (on Linux and macOS). BFAST never deletes one by itself. To delete one, right-click it under **Audits** →
+**Delete Audit…**. Its findings, report and attacks are gone for good; tickets you made from them stay. An
+audit that is still going has to be ended first, with **End audit** in its tab. **Open report** shows the agent's own report.
+
+An audit in an environment's window is kept in that environment, and deleted with it.
+
+## Settings
+
+Open the BFAST settings → **Scan** → **Security reviews and audits**. **Audit**, **Isolated VM** and **Sandbox** hold
+what the setup screen starts on; see [`audit`](../reference/settings.mdx#audit).

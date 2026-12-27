@@ -3,6 +3,7 @@
 
 import type { WritableTicketStore } from '../data/ticketStore';
 import type { DesignStore } from '../design/designStore';
+import type { CodingAgent } from '../implement/codingAgent';
 import { configuredCodingAgent } from '../implement/codingAgentRegistry';
 import { buildImplementPrompt } from '../implement/implementContext';
 import { ImplementPromptStore } from '../implement/implementPromptStore';
@@ -17,6 +18,8 @@ export interface ImplementModuleDeps {
 export interface ImplementModule extends FeatureModule {
 	/** The templates as files — the settings form lists and opens them. */
 	prompts: ImplementPromptStore;
+	/** The configured agent, for the security audit's own hand-over. */
+	agent: CodingAgent;
 }
 
 export function activateImplement(core: CoreServices, deps: ImplementModuleDeps): ImplementModule {
@@ -29,6 +32,7 @@ export function activateImplement(core: CoreServices, deps: ImplementModuleDeps)
 
 	return {
 		prompts,
+		agent,
 		disposables: registerImplementCommands({
 			agent,
 			writeHandoff: (ticketId, prompt) => prompts.writeHandoff(ticketId, prompt),

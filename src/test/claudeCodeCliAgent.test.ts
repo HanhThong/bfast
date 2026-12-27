@@ -12,7 +12,7 @@ import { FakeProcessRunner, type FakeProcessOptions } from './fakeProcessRunner'
 
 const PATH = handoffPath('ST-1.2');
 const REQUEST: ImplementRequest = {
-	ticketId: 'ST-1.2',
+	label: 'ST-1.2',
 	handoffPath: PATH,
 	message: handoffSentence(PATH)
 };

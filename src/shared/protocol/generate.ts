@@ -4,6 +4,7 @@
 
 import type { AgentDefinition } from '../../ai/agent';
 import type { TicketType } from '../../data/types';
+import type { EffortLevel } from '../../settings/models';
 
 /** What this part of the webview sends to the extension host. */
 export type GenerateToHost =
@@ -33,6 +34,8 @@ export type GenerateToHost =
 			 * `aiGenerate`.
 			 */
 			model?: string;
+			/** The effort for this batch, the same way. */
+			effort?: string;
 	  }
 	/** The titles the user kept, out of the ones proposed. */
 	| { type: 'generateChoose'; titles: string[] }
@@ -57,6 +60,8 @@ export type HostToGenerate =
 			providerLabel?: string;
 			/** The workspace's `ai.model`, so the picker can name what "Default" means. */
 			model?: string;
+			/** And its `ai.effort`, for the effort picker's "Default". */
+			effort?: EffortLevel;
 	  }
 	/**
 	 * Whether there is a conversation this tab can continue. Sent after the

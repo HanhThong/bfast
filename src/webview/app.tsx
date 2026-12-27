@@ -4,6 +4,7 @@ import type { TestRunRecord, TicketDetail } from '../data/types';
 import type { LinkRelation } from '../data/ticketLinks';
 import { settledLane, type TestLane, type TestLogLine, type TestReport, type TestServiceOption } from '../testing/testReport';
 import type { TraceReport } from '../shared/playwrightTrace';
+import type { EffortLevel } from '../settings/models';
 import { toggleAiPanel } from '../shared/aiPanel';
 import { markReviewStale, needsReview, openReview, type AiReview } from '../shared/aiReview';
 import {
@@ -249,6 +250,9 @@ export function App() {
 	 */
 	const [aiModel, setAiModel] = useState<string | undefined>(restored.aiModel);
 	const [aiDefaultModel, setAiDefaultModel] = useState<string | undefined>(undefined);
+	/** This tab's effort pick, kept and defaulted exactly as the model is. */
+	const [aiEffort, setAiEffort] = useState<EffortLevel | undefined>(restored.aiEffort);
+	const [aiDefaultEffort, setAiDefaultEffort] = useState<EffortLevel | undefined>(undefined);
 	/**
 	 * The conversation the design document on screen could continue, when the
 	 * host says there is one — its document id, so a switch to another tab does
@@ -294,6 +298,8 @@ export function App() {
 	tabRef.current = tab;
 	const aiModelRef = useRef(aiModel);
 	aiModelRef.current = aiModel;
+	const aiEffortRef = useRef(aiEffort);
+	aiEffortRef.current = aiEffort;
 	const aiReviewRef = useRef(aiReview);
 	aiReviewRef.current = aiReview;
 	const testsRef = useRef(tests);
@@ -407,7 +413,12 @@ export function App() {
 
 					// A whole-object replace: the tab and the model pick have to be
 					// written every time too.
-					setState({ selectedId: message.ticket.id, tab: tabRef.current, aiModel: aiModelRef.current });
+					setState({
+						selectedId: message.ticket.id,
+						tab: tabRef.current,
+						aiModel: aiModelRef.current,
+						aiEffort: aiEffortRef.current
+					});
 					break;
 				}
 
@@ -592,6 +603,7 @@ export function App() {
 					setAiLabel(message.label);
 					setAiAgents(message.agents ?? []);
 					setAiDefaultModel(message.model);
+					setAiDefaultEffort(message.effort);
 					break;
 				}
 
@@ -1077,14 +1089,35 @@ export function App() {
 
 	const changeTab = useCallback((next: DetailTab) => {
 		setTab(next);
-		setState({ selectedId: ticketRef.current?.id, tab: next, aiModel: aiModelRef.current });
+		setState({
+			selectedId: ticketRef.current?.id,
+			tab: next,
+			aiModel: aiModelRef.current,
+			aiEffort: aiEffortRef.current
+		});
 	}, []);
 
 	/** The pick is this tab's, so it is written where the tab is. */
 	const changeAiModel = useCallback((next: string | undefined) => {
 		aiModelRef.current = next;
 		setAiModel(next);
-		setState({ selectedId: ticketRef.current?.id, tab: tabRef.current, aiModel: next });
+		setState({
+			selectedId: ticketRef.current?.id,
+			tab: tabRef.current,
+			aiModel: next,
+			aiEffort: aiEffortRef.current
+		});
+	}, []);
+
+	const changeAiEffort = useCallback((next: EffortLevel | undefined) => {
+		aiEffortRef.current = next;
+		setAiEffort(next);
+		setState({
+			selectedId: ticketRef.current?.id,
+			tab: tabRef.current,
+			aiModel: aiModelRef.current,
+			aiEffort: next
+		});
 	}, []);
 
 	/**
@@ -1307,6 +1340,7 @@ export function App() {
 			agent: aiAgent,
 			// A name the host sanitises; absent means the workspace setting.
 			...(aiModel ? { model: aiModel } : {}),
+			...(aiEffort ? { effort: aiEffort } : {}),
 			...(design ? { design } : {}),
 			// Only ever for the document it was offered on, and only as a boolean:
 			// the host resolves which conversation that is.
@@ -1314,7 +1348,7 @@ export function App() {
 				? { continueSession: true }
 				: {})
 		});
-	}, [aiAgent, aiContinueSession, aiInstruction, aiModel, aiPrevious]);
+	}, [aiAgent, aiContinueSession, aiEffort, aiInstruction, aiModel, aiPrevious]);
 
 	const cancelGenerate = useCallback(() => {
 		const run = aiRunRef.current;
@@ -1549,6 +1583,8 @@ export function App() {
 				aiAgent={aiAgent}
 				aiModel={aiModel}
 				aiDefaultModel={aiDefaultModel}
+				aiEffort={aiEffort}
+				aiDefaultEffort={aiDefaultEffort}
 				aiPrevious={aiPrevious}
 				aiContinueSession={aiContinueSession}
 				aiEdited={aiEdited}
@@ -1575,6 +1611,7 @@ export function App() {
 				onAiInstructionChange={setAiInstruction}
 				onAiAgentChange={setAiAgent}
 				onAiModelChange={changeAiModel}
+				onAiEffortChange={changeAiEffort}
 				onAiContinueSessionChange={setAiContinueSession}
 				onAiGenerate={generate}
 				onAiCancel={cancelGenerate}

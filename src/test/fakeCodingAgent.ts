@@ -15,6 +15,8 @@ export interface FakeCodingAgentOptions {
 	availability?: CodingAgentAvailability;
 	/** What `open` rejects with; absent means it resolves. */
 	failWith?: ImplementError;
+	/** `open` never answers, as in a window that has lost its connection. */
+	hangs?: boolean;
 	extensionId?: string;
 }
 
@@ -36,6 +38,9 @@ export class FakeCodingAgent implements CodingAgent {
 
 	open(request: ImplementRequest): Promise<void> {
 		this.requests.push(request);
+		if (this.options.hangs) {
+			return new Promise(() => undefined);
+		}
 		return this.options.failWith ? Promise.reject(this.options.failWith) : Promise.resolve();
 	}
 }

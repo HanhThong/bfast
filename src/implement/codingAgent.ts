@@ -26,8 +26,8 @@ export type ImplementErrorCode =
 	| 'provider-error';
 
 export interface ImplementRequest {
-	/** Which ticket this is about — for a terminal's name. */
-	ticketId: string;
+	/** What this is about, for a terminal's name: a ticket id, or an audit. */
+	label: string;
 	/**
 	 * Where the rendered prompt already is, workspace-relative:
 	 * `.bfast/implement/prompts/ST-1.2.md`. Written before any agent is asked.

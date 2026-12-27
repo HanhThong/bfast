@@ -16,6 +16,8 @@
 
 import { access } from 'fs/promises';
 import * as path from 'path';
+import { networkOverride, NoSubnetError } from '../platform/composeNetworks';
+import type { addressesHere } from '../platform/freeSubnet';
 import { environmentComposeFiles } from '../settings/environmentSettings';
 import {
 	composeDestroyArgs,
@@ -105,7 +107,9 @@ export class DockerComposeProvider implements EnvironmentProvider {
 
 	constructor(
 		private readonly context: EnvironmentContext,
-		private readonly runner: ProcessRunner = runProcess
+		private readonly runner: ProcessRunner = runProcess,
+		/** Injected by tests: who a new network must keep clear of. */
+		private readonly addresses?: typeof addressesHere
 	) {}
 
 	async availability(): Promise<EnvironmentAvailability> {
@@ -130,8 +134,14 @@ export class DockerComposeProvider implements EnvironmentProvider {
 		env: EnvironmentDescriptor,
 		onProgress?: EnvironmentProgressListener
 	): EnvironmentOperation {
-		return this.operation(env, onProgress, 'Starting stack', (composeFiles) =>
-			composeUpArgs(env.projectName, composeFiles)
+		return this.operation(
+			env,
+			onProgress,
+			'Starting stack',
+			(composeFiles) => composeUpArgs(env.projectName, composeFiles),
+			START_IDLE_TIMEOUT_MS,
+			// Only `up` makes a network; `down` finds it by its name.
+			true
 		);
 	}
 
@@ -388,7 +398,8 @@ export class DockerComposeProvider implements EnvironmentProvider {
 		onProgress: EnvironmentProgressListener | undefined,
 		phase: string,
 		argsFor: (composeFiles: string[]) => string[],
-		idleTimeoutMs: number = START_IDLE_TIMEOUT_MS
+		idleTimeoutMs: number,
+		makesNetworks = false
 	): EnvironmentOperation {
 		// Read at call time, so a settings change reaches the next operation.
 		const composeFiles = environmentComposeFiles(this.context.settings());
@@ -414,13 +425,30 @@ export class DockerComposeProvider implements EnvironmentProvider {
 				}
 
 				onProgress?.({ kind: 'phase', label: phase });
-				const child = this.runner({
-					executable: DOCKER_EXECUTABLE,
-					args: argsFor(composeFiles),
+				const stack = {
 					cwd: env.worktreePath,
 					// Spread, never assign: `process.env` is shared with every
 					// extension in the window.
-					env: { ...process.env, ...stackEnvironment(env) },
+					env: { ...process.env, ...stackEnvironment(env) }
+				};
+				const override = makesNetworks
+					? await networkOverride({
+							...stack,
+							runner: this.runner,
+							project: env.projectName,
+							files: composeFiles,
+							track,
+							...(this.addresses ? { addresses: this.addresses } : {})
+						})
+					: undefined;
+				if (override) {
+					onProgress?.({ kind: 'output', text: `${override.note}\n`, channel: 'stdout' });
+				}
+				const child = this.runner({
+					executable: DOCKER_EXECUTABLE,
+					args: argsFor(override ? [...composeFiles, '-'] : composeFiles),
+					...stack,
+					...(override ? { stdin: override.file } : {}),
 					idleTimeoutMs,
 					onOutput: (text, channel) => onProgress?.({ kind: 'output', text, channel })
 				});
@@ -505,6 +533,9 @@ class ComposeOperation implements EnvironmentOperation {
 function mapProcessError(error: unknown): EnvironmentError {
 	if (error instanceof EnvironmentError) {
 		return error;
+	}
+	if (error instanceof NoSubnetError) {
+		return new EnvironmentError('provider-error', error.message, error);
 	}
 	if (error instanceof ProcessError) {
 		switch (error.code) {

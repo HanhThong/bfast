@@ -334,7 +334,7 @@ export function registerEnvironmentCommands(services: EnvironmentServices): vsco
 			'bfast.restartContainer',
 			async (node?: EnvironmentTreeNode) => {
 				// The menu's `when` makes anything but a container row unreachable.
-				if (node?.kind !== 'container' || !(await available())) {
+				if (node?.kind !== 'container' || node.sealed || !(await available())) {
 					return;
 				}
 				const { environment, container } = node;

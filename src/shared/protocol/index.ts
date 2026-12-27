@@ -10,6 +10,8 @@
 //   settings form  settings
 //   generate tab   generate
 //   scan tab       scan
+//   review tab     audit  (`ReviewToHost` / `HostToReview`)
+//   audit tab      audit  (`AuditToHost` / `HostToAudit`)
 //   container log  containerLog
 //
 // Every module here is bundled into a webview, so each imports types only, and
@@ -17,6 +19,7 @@
 // imports `node:` fails `typecheck:web`.
 
 import type { AiToHost, HostToAi } from './ai';
+import type { AuditToHost, HostToAudit, HostToReview, ReviewToHost } from './audit';
 import type { ContainerLogToHost, HostToContainerLog } from './containerLog';
 import type { DesignToHost, HostToDesign } from './design';
 import type { GenerateToHost, HostToGenerate } from './generate';
@@ -27,6 +30,7 @@ import type { HostToTests, TestsToHost } from './tests';
 import type { HostToTicket, TicketToHost } from './ticket';
 
 export * from './ai';
+export * from './audit';
 export * from './containerLog';
 export * from './design';
 export * from './generate';
@@ -53,6 +57,8 @@ export type WebviewToExtension =
 	| SettingsToHost
 	| GenerateToHost
 	| ScanToHost
+	| ReviewToHost
+	| AuditToHost
 	| ContainerLogToHost;
 
 /** Any message the host sends any webview. Prefer the document's own union. */
@@ -61,4 +67,6 @@ export type ExtensionToWebview =
 	| HostToSettings
 	| HostToGenerate
 	| HostToScan
+	| HostToReview
+	| HostToAudit
 	| HostToContainerLog;

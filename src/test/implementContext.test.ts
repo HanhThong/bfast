@@ -212,7 +212,7 @@ suite('Implement context', () => {
 		assert.strictEqual(value(handoffs.written[0][1], 'title'), 'Sign in with email');
 		assert.deepStrictEqual(agent.requests, [
 			{
-				ticketId: story,
+				label: story,
 				handoffPath: handoffPath(story),
 				message: handoffSentence(handoffPath(story))
 			}

@@ -67,6 +67,12 @@ export interface TicketEnvironmentMarker extends MarkerBase {
 	 * and nothing is listening on it. Absent when the server was off.
 	 */
 	mcpPort?: number;
+	/**
+	 * The branch this one was cut from, which is what a security review compares
+	 * it with. Absent when nothing knows: a detached HEAD, a branch that already
+	 * existed when the environment was made, or a marker older than the field.
+	 */
+	baseRef?: string;
 }
 
 export interface MasterEnvironmentMarker extends MarkerBase {
@@ -148,6 +154,7 @@ export function parseEnvironmentMarker(raw: unknown): EnvironmentMarker | undefi
 	}
 	// The MCP server's own bounds, not the stack's: it may listen below 1024.
 	const mcpPort = isPort(source.mcpPort, MIN_MCP_PORT, MAX_MCP_PORT) ? source.mcpPort : undefined;
+	const baseRef = typeof source.baseRef === 'string' ? source.baseRef.trim() : '';
 	return {
 		version: 1,
 		ticketId,
@@ -157,7 +164,8 @@ export function parseEnvironmentMarker(raw: unknown): EnvironmentMarker | undefi
 		...(mainPort ? { mainPort } : {}),
 		createdAt,
 		...(sourceRoot ? { sourceRoot } : {}),
-		...(mcpPort === undefined ? {} : { mcpPort })
+		...(mcpPort === undefined ? {} : { mcpPort }),
+		...(baseRef ? { baseRef } : {})
 	};
 }
 
@@ -202,6 +210,7 @@ export function markerToDescriptor(
 		ticketId: marker.ticketId,
 		branch: marker.branch,
 		projectName: environmentProjectName(marker.ticketId),
+		...(marker.baseRef ? { baseRef: marker.baseRef } : {}),
 		...shared
 	};
 }

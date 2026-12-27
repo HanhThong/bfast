@@ -16,6 +16,10 @@ import {
 	validateWorktreesFolder,
 	type EnvironmentsSettings
 } from '../../../settings/environmentSettings';
+import {
+	validateAuditSettings,
+	type CloudflareAuditSettings
+} from '../../../settings/auditSettings';
 import { codingAgentOption } from '../../../settings/codingAgents';
 import {
 	unknownCommitMessagePlaceholders,
@@ -65,7 +69,7 @@ import {
 	validateTrackerFolder,
 	validateUserName
 } from '../../../settings/bfastSettings';
-import { EMPTY, onMessage, postMessage } from './shared';
+import { AUDIT_SECTION_ID, EMPTY, onMessage, postMessage } from './shared';
 import type { SettingsTab } from './shared';
 
 export function useSettingsForm() {
@@ -126,6 +130,17 @@ export function useSettingsForm() {
 					setPortVariablesText((message.settings.environments?.portVariables ?? []).join(', '));
 					setMcpPortText(String(mcpPort(message.settings.mcp)));
 					setLoaded(true);
+					break;
+				case 'showSettings':
+					if (message.place !== 'audit') {
+						setTab(message.place);
+						break;
+					}
+					setTab('scan');
+					// After the tab is on screen: a hidden one has nowhere to scroll to.
+					requestAnimationFrame(() =>
+						document.getElementById(AUDIT_SECTION_ID)?.scrollIntoView({ block: 'start' })
+					);
 					break;
 				case 'trackerFolderPicked':
 					setSettings((current) => ({ ...current, trackerFolder: message.folder }));
@@ -199,6 +214,7 @@ export function useSettingsForm() {
 	const worktreesError = validateWorktreesFolder(settings.environments?.worktreesFolder ?? '');
 	const testsError = validateTestsSettings(settings.tests, settings.trackerFolder);
 	const scanError = validateScanSettings(settings.scan);
+	const auditError = validateAuditSettings(settings.audit);
 	const implementError = validateImplementSettings(settings.implement);
 	const mcpError = validateMcpSettings(settings.mcp);
 	const gitError = validateGitSettings(settings.git);
@@ -225,6 +241,7 @@ export function useSettingsForm() {
 		!worktreesError &&
 		!testsError &&
 		!scanError &&
+		!auditError &&
 		!implementError &&
 		!mcpError &&
 		!gitError &&
@@ -268,6 +285,12 @@ export function useSettingsForm() {
 	/** Edits the `scan` block, creating it on first touch. */
 	const updateScan = (patch: Partial<ScanSettings>) =>
 		update({ scan: { ...settings.scan, ...patch } });
+
+	/** Edits `audit.cloudflare`, creating both levels on first touch. */
+	const updateAudit = (patch: Partial<CloudflareAuditSettings>) =>
+		update({
+			audit: { ...settings.audit, cloudflare: { ...settings.audit?.cloudflare, ...patch } }
+		});
 
 	/** Edits the `implement` block, creating it on first touch. */
 	const updateImplement = (patch: Partial<ImplementSettings>) =>
@@ -345,6 +368,7 @@ export function useSettingsForm() {
 		worktreesError,
 		testsError,
 		scanError,
+		auditError,
 		implementError,
 		mcpError,
 		gitError,
@@ -360,6 +384,7 @@ export function useSettingsForm() {
 		updateEnvironments,
 		updateTests,
 		updateScan,
+		updateAudit,
 		updateImplement,
 		updateMcp,
 		updateGit,

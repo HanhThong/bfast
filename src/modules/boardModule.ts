@@ -16,6 +16,7 @@ import { registerRevivable } from '../host/revivable';
 import type { ImplementPromptStore } from '../implement/implementPromptStore';
 import { BfastPanel, type BoardServices } from '../board/bfastPanel';
 import { GeneratePanel } from '../ai/generatePanel';
+import { SETTINGS_PLACES } from '../shared/protocol';
 import { SettingsPanel, type McpPanelServices } from '../settings/settingsPanel';
 import {
 	registerGenerateChildrenCommands,
@@ -201,12 +202,12 @@ export function activateBoard(core: CoreServices, deps: BoardModuleDeps): Featur
 				return true;
 			}),
 
-			vscode.commands.registerCommand('bfast.openSettings', () => {
+			vscode.commands.registerCommand('bfast.openSettings', (place?: unknown) => {
 				if (!workspace.folder()) {
 					void vscode.window.showWarningMessage('Open a folder before configuring BFAST.');
 					return;
 				}
-				SettingsPanel.createOrShow(
+				const panel = SettingsPanel.createOrShow(
 					extension.extensionUri,
 					settings,
 					ai.agents,
@@ -214,6 +215,11 @@ export function activateBoard(core: CoreServices, deps: BoardModuleDeps): Featur
 					deps.mcpPanel,
 					version
 				);
+				// A menu hands its own context over, so only a real name counts.
+				const named = SETTINGS_PLACES.find((id) => id === place);
+				if (named) {
+					panel.showPlace(named);
+				}
 			}),
 
 			// A revived settings form re-reads the file from disk.

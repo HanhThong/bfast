@@ -69,6 +69,8 @@ export interface EnvironmentDescriptor {
 	 * — a `Record` carries no order. Host-side UI only; providers may ignore it.
 	 */
 	mainPort?: string;
+	/** The branch a ticket's own was cut from, when the marker knows. */
+	baseRef?: string;
 	/** ISO 8601. */
 	createdAt: string;
 }

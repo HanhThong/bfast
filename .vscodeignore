@@ -36,6 +36,14 @@ CLAUDE.md
 package-lock.json
 pnpm-lock.yaml
 
+# A skill is a git submodule: its own folder and its licence ship, without its tests and examples.
+.gitmodules
+vendor/*/!(LICENSE|skills)
+vendor/*/!(LICENSE|skills)/**
+vendor/**/*.test.*
+vendor/**/examples/**
+
 # Working notes, not part of the extension.
+.claude/**
 refactor-plan.md
 RELEASING.md

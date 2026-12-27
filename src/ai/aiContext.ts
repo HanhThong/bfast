@@ -13,8 +13,6 @@ import type { SettingsService } from '../settings/settingsService';
 
 export interface AiCredentials {
 	apiKey?: string;
-	/** A Claude Code OAuth token, for a machine already signed in to the CLI. */
-	oauthToken?: string;
 }
 
 export interface AiContext {
@@ -33,9 +31,16 @@ export interface AiContext {
  *
  * Credentials live here and nowhere else: `.vscode/bfast.json` is committed to
  * git, so `BfastSettings` deliberately has no field one could be typed into.
+ *
+ * API keys only. Anthropic does not let another product collect, store or pass
+ * on the sign-in of a Claude plan (docs/ai/sign-in.md), so whoever uses theirs
+ * signs in to the `claude` CLI, which keeps it to itself.
  */
 export const AI_API_KEY_SECRET = 'bfast.anthropicApiKey';
-export const AI_OAUTH_TOKEN_SECRET = 'bfast.claudeCodeOauthToken';
+/** For an Isolated VM alone, so that a key put in for audits does not start paying for everything else. */
+export const VM_API_KEY_SECRET = 'bfast.isolatedVmApiKey';
+/** Where versions before 0.4.0 kept a plan's token. Nothing reads it: it is only deleted. */
+export const RETIRED_TOKEN_SECRET = 'bfast.claudeCodeOauthToken';
 
 export function bfastAiContext(
 	settings: SettingsService,
@@ -49,10 +54,7 @@ export function bfastAiContext(
 		// the CLI's own keychain login still works when neither is set.
 		credentials: async () => ({
 			apiKey:
-				(await secrets.get(AI_API_KEY_SECRET))?.trim() || process.env.ANTHROPIC_API_KEY?.trim(),
-			oauthToken:
-				(await secrets.get(AI_OAUTH_TOKEN_SECRET))?.trim() ||
-				process.env.CLAUDE_CODE_OAUTH_TOKEN?.trim()
+				(await secrets.get(AI_API_KEY_SECRET))?.trim() || process.env.ANTHROPIC_API_KEY?.trim()
 		}),
 
 		settings: () => settings.current?.ai
@@ -69,7 +71,6 @@ export function bfastAiContext(
 export function agentEnvironment(credentials: AiCredentials): NodeJS.ProcessEnv {
 	return {
 		...process.env,
-		...(credentials.apiKey ? { ANTHROPIC_API_KEY: credentials.apiKey } : {}),
-		...(credentials.oauthToken ? { CLAUDE_CODE_OAUTH_TOKEN: credentials.oauthToken } : {})
+		...(credentials.apiKey ? { ANTHROPIC_API_KEY: credentials.apiKey } : {})
 	};
 }

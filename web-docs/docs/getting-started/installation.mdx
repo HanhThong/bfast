@@ -11,10 +11,12 @@ BFAST itself needs only VS Code. Each optional feature needs the tool it drives.
 | For | You need |
 |---|---|
 | BFAST | VS Code **1.134** or newer |
-| AI assistant and Generate | The [`claude` CLI](https://claude.com/claude-code) on your `PATH` (the default provider), **or** an Anthropic API key / Claude Code OAuth token for the Agent SDK provider |
+| AI assistant and Generate | The [`claude` CLI](https://claude.com/claude-code) on your `PATH` (the default provider), **or** an Anthropic API key |
 | Implement | The [Claude Code VS Code extension](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code), **or** the `claude` CLI on your terminal's `PATH` |
 | Environments | `git` and `docker` with Compose **v2** (the `docker compose` plugin, not the old `docker-compose` binary) |
 | Code Quality | `docker` with Compose v2 for a SonarQube deployed by BFAST. An external SonarQube needs neither. |
+| Security review (experimental) | The AI assistant |
+| Security audit (experimental) | The coding agent of Implement, and `docker` with [environments](../guides/environments.mdx) set up for Compose. An [Isolated VM](../guides/security-audit.mdx#isolated-vm) also needs Linux with KVM and an Anthropic API key |
 | Run Tests | Whatever your own test command needs. `docker` with Compose v2 when a service's e2e tests need compose services |
 
 :::note[Linux and SonarQube]
@@ -57,7 +59,7 @@ Marketplace, or to install a specific version.
 Or from a terminal:
 
 ```bash
-code --install-extension bfast-0.3.0.vsix
+code --install-extension bfast-0.4.0.vsix
 ```
 
 ## Check that it works
@@ -82,6 +84,9 @@ npm install
 npm run package   # production build: compiled host + minified webview
 npm run vsix      # produces bfast-<version>.vsix
 ```
+
+Use `git clone`, not the source archive: the build also fetches the skill of a [Security Audit](../guides/security-audit.mdx),
+which is a git submodule.
 
 To run the extension without packaging it, open the repository in VS Code and press **F5**
 ("Run Extension"). A second VS Code window opens with BFAST loaded.

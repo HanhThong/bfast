@@ -1,6 +1,7 @@
 // The assistant: provider, default model, agents and their skills, language, limits.
 
 import { AGENTS_FOLDER, skillKind, skillLabel } from '../../../ai/agent';
+import { EffortSelect } from '../effortSelect';
 import { ModelSelect } from '../modelSelect';
 import {
 	AI_PROVIDER_IDS,
@@ -17,6 +18,7 @@ import {
 	type AiProviderId
 } from '../../../settings/aiSettings';
 import { LANGUAGES } from '../../../settings/languages';
+import { MODEL_KNOBS } from '../../../settings/modelKnobs';
 import { TYPE_LABEL, PROVIDER_LABEL, postMessage } from './shared';
 import type { SettingsFormState } from './useSettingsForm';
 
@@ -67,6 +69,29 @@ export function AiTab({ form, hidden }: { form: SettingsFormState; hidden: boole
 						put. A name is checked only when the first request is sent, so a mistyped one shows up
 						as that run’s error.
 					</p>
+				</div>
+
+				<div className="settings-field">
+					<label className="settings-label" htmlFor="aiEffort">
+						Effort
+					</label>
+					<EffortSelect
+						id="aiEffort"
+						className="settings-input"
+						value={settings.ai?.effort}
+						defaultLabel="Provider default (Claude Code decides per model)"
+						model={settings.ai?.model}
+						onChange={(effort) => updateAi({ effort })}
+					/>
+					<p className="settings-hint">
+						How hard the model thinks before it answers. Higher is slower and costs more. A board
+						or generate tab can pick another level for its own runs.
+					</p>
+					{MODEL_KNOBS.filter((knob) => !knob.available).map((knob) => (
+						<p className="settings-hint" key={knob.id}>
+							<strong>{knob.label}</strong> (coming soon) — {knob.hint}.
+						</p>
+					))}
 				</div>
 
 				{/* Agents are files, so this lists them and hands editing to a real

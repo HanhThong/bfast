@@ -93,3 +93,45 @@ export function PlusIcon() {
 		</Icon>
 	);
 }
+
+/** The four marks a review's notices and steps carry. */
+export function CheckIcon() {
+	return (
+		<Icon>
+			<path d="M3 8.6 6.3 12 13 4.4" fill="none" stroke="currentColor" strokeWidth="1.4" />
+		</Icon>
+	);
+}
+
+export function CrossIcon() {
+	return (
+		<Icon>
+			<path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.4" />
+		</Icon>
+	);
+}
+
+export function WarningIcon() {
+	return (
+		<Icon>
+			<path
+				d="M8 2.2 14.2 13.300H1.800zM8 6.200v3.600"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="1.2"
+				strokeLinejoin="round"
+			/>
+			<circle cx="8" cy="11.4" r="0.8" fill="currentColor" />
+		</Icon>
+	);
+}
+
+export function InfoIcon() {
+	return (
+		<Icon>
+			<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.2" />
+			<circle cx="8" cy="5.2" r="0.8" fill="currentColor" />
+			<path d="M8 7.200v4" fill="none" stroke="currentColor" strokeWidth="1.2" />
+		</Icon>
+	);
+}

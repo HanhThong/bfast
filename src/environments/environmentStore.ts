@@ -347,7 +347,17 @@ export class EnvironmentStore {
 				ours = true;
 
 				this.onProgress?.({ kind: 'phase', label: `Creating worktree for ${ticketId}` });
-				await addWorktree(this.trackedRunner(op), repo, worktreePath, branch, this.gitOutput());
+				// Read before git runs: a minted branch is cut from what is checked
+				// out now, and an existing one says nothing about where it began.
+				const checkedOut = await readCheckedOutBranch(repo);
+				const { createdBranch } = await addWorktree(
+					this.trackedRunner(op),
+					repo,
+					worktreePath,
+					branch,
+					this.gitOutput()
+				);
+				const baseRef = createdBranch ? checkedOut : '';
 				op.throwIfCancelled();
 				if (this.platform === 'win32') {
 					await this.enableLongPaths(repo, worktreePath, op);
@@ -370,7 +380,8 @@ export class EnvironmentStore {
 					...(descriptor.mainPort ? { mainPort: descriptor.mainPort } : {}),
 					createdAt,
 					sourceRoot: repo,
-					...(mcpPort === undefined ? {} : { mcpPort })
+					...(mcpPort === undefined ? {} : { mcpPort }),
+					...(baseRef ? { baseRef } : {})
 				};
 				const markerPath = path.join(worktreePath, ...MARKER_FILE.split('/'));
 				await mkdir(path.dirname(markerPath), { recursive: true });

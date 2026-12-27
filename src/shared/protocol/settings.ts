@@ -70,8 +70,27 @@ export type SettingsToHost =
 	| { type: 'copyMcpClientSnippet'; client: McpClientId }
 	| { type: 'saveMcpClientConfig'; client: McpClientId };
 
+/** The form's tabs, named here because the host can open the form on one. */
+export const SETTINGS_TAB_IDS = [
+	'general',
+	'ai',
+	'design',
+	'environments',
+	'tests',
+	'scan',
+	'implement',
+	'mcp'
+] as const;
+export type SettingsTabId = (typeof SETTINGS_TAB_IDS)[number];
+
+/** Where the form can be opened: a tab, or `audit`, a section inside the Scan tab. */
+export const SETTINGS_PLACES = [...SETTINGS_TAB_IDS, 'audit'] as const;
+export type SettingsPlace = (typeof SETTINGS_PLACES)[number];
+
 /** What the extension host sends back. */
 export type HostToSettings =
+	/** Bring this into view: something elsewhere in the window pointed at it. */
+	| { type: 'showSettings'; place: SettingsPlace }
 	| {
 			type: 'settings';
 			settings: BfastSettings;

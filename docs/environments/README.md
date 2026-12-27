@@ -146,6 +146,10 @@ included — which is how you find the service that broke an `error` environment
 leaving the sidebar. Clicking one opens its log in an editor tab, following live.
 [container-logs.md](container-logs.md) is the specification for both.
 
+After the environments comes a row for the sealed copy a **security audit** attacks, while there is one. It
+is no environment and has none of its actions but the logs:
+[docs/audit/sandbox.md §In the sidebar](../audit/sandbox.md#in-the-sidebar).
+
 If Simple Browser has been disabled, **Open Port in VS Code** says so and offers the
 browser instead of quietly becoming it — the two entries mean different things, and one
 silently turning into the other is worse than being told. If no browser answers **Open
@@ -277,6 +281,7 @@ it in their settings tab, or delete and re-create them.
 | Worktree | `<worktrees folder>/<workspace>/<ticket-id>/` | Removed by Delete. Defaults to `<os temp>/bfast-worktrees` — the OS may clean the temp folder, so **uncommitted work there is at the OS's mercy**; commit to the branch, or point [`worktreesFolder`](configuration.md#where-worktrees-live) somewhere you control. |
 | Marker | `.bfast/environment.json` inside the worktree | The environment's identity: ticket id, kind, branch, the port-variable → allocated-port mapping, main port, the worktree's own MCP port when it was given one, creation time, and the source repo it was cloned from. Untracked — do not commit it. Example below. |
 | Settings and MCP connection files | `.vscode/bfast.json`, `.mcp.json`, `.vscode/mcp.json` inside the worktree | Rewritten at Create to the worktree's own MCP port when the server is switched on, and marked skip-worktree in the worktree's index — see [The MCP server in an environment](#the-mcp-server-in-an-environment). Go with the worktree. |
+| Code of an audited branch | `<worktrees folder>/<workspace>/audit/<key>-<commit>/` | One commit, checked out for a [security audit of a branch that is not open](../audit/full-audit.md#another-branch). Removed when the audit ends. |
 | Master marker | `<worktrees folder>/<workspace>/master.json` | The master environment's identity: its compose project name, its ports, the repo it belongs to. Beside the worktrees, never in the repo, so it cannot be committed. Removed by Delete. Example below. |
 | Branch | `story/<id>` / `epic/<id>` in the repo | **Survives Delete.** Merge or delete it like any branch when the ticket is done. |
 | Stack state (volumes, networks, containers) | Docker (later: a k8s namespace), under the project name | Stop keeps volumes; Delete removes containers, networks and volumes. Built images are left in Docker's image store. |
@@ -299,11 +304,14 @@ belongs to which port variable**. It is written once, at creation, and looks lik
   "mainPort": "WEB_PORT",
   "createdAt": "2026-08-30T10:15:00Z",
   "sourceRoot": "d:/projects/my-app",
-  "mcpPort": 17712
+  "mcpPort": 17712,
+  "baseRef": "epic/EP-1"
 }
 ```
 
-`mcpPort` is present only when Create gave the worktree its own MCP port.
+`mcpPort` is present only when Create gave the worktree its own MCP port. `baseRef` is the branch this
+one was cut from, for a [security review](../audit/review.md#what-gets-reviewed) to compare with. It is
+absent when Create reused a branch that already existed, or the repository had no branch checked out.
 
 The master environment's marker has no ticket and no branch — the branch is read from the
 workspace each time it is listed — and records its **project name** instead, so Start and

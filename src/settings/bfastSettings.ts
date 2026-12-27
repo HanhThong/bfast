@@ -12,6 +12,12 @@ import {
 	type AiSettings
 } from './aiSettings';
 import {
+	normalizeAuditSettings,
+	parseAuditSettings,
+	validateAuditSettings,
+	type AuditSettings
+} from './auditSettings';
+import {
 	normalizeEnvironmentsSettings,
 	parseEnvironmentsSettings,
 	validateEnvironmentsSettings,
@@ -87,6 +93,11 @@ export interface BfastSettings {
 	 * file is committed to git.
 	 */
 	scan?: ScanSettings;
+	/**
+	 * The security tools' configuration, one key per tool — `cloudflare` today.
+	 * Same posture as `ai`: optional, omitted when empty, never a credential.
+	 */
+	audit?: AuditSettings;
 	/**
 	 * Implement's configuration — which coding agent a ticket's prompt goes to.
 	 * Same posture as `ai`: optional, omitted when empty, never a credential.
@@ -164,6 +175,11 @@ export const SETTINGS_BLOCKS: {
 		parse: parseScanSettings,
 		normalize: normalizeScanSettings,
 		validate: validateScanSettings
+	},
+	audit: {
+		parse: parseAuditSettings,
+		normalize: normalizeAuditSettings,
+		validate: validateAuditSettings
 	},
 	implement: {
 		parse: parseImplementSettings,

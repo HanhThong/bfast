@@ -24,7 +24,7 @@ export interface RunProcessRequest {
 	/** Built by the caller by spreading; never assign to `process.env`. */
 	env?: NodeJS.ProcessEnv;
 	/** Written to the child's stdin, which is then closed — unless `interactive`. */
-	stdin?: string;
+	stdin?: string | Uint8Array;
 	/**
 	 * Keep stdin open and hand it back on the `RunningProcess`, for a child
 	 * driven over its stdin after it starts (Playwright's trace viewer takes

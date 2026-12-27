@@ -145,6 +145,20 @@ Docker cannot be queried. Start Docker.
 Changing the setting moves nothing. The list shows the folder configured now. Switch back,
 delete the environments, then change the setting.
 
+### The remote connection drops when an environment or SonarQube starts
+
+Docker gave a new network a range of addresses that contains yours, so the machine's answers to you go into
+that network. BFAST 0.4.0 keeps the networks it starts clear of whoever is connected at that moment. It can
+still happen:
+
+- with a network that was made before the update, or by another tool;
+- with one your compose file gives fixed addresses, an IPv6 network, or one with a driver of its own;
+- to somebody who connects later, from the range a network already has.
+
+Compare your address, `echo $SSH_CONNECTION` in a terminal there, with the ranges in `ip route`. Then reach the
+machine another way and stop that environment or SonarQube; the next start makes a new network. To keep Docker
+away from a range for good, set `default-address-pools` in its `daemon.json`.
+
 ### Localhost links do not work in a remote window
 
 Right-click the environment → **Forward Ports**.
@@ -260,6 +274,130 @@ A scan needs a folder. Create the ticket's environment, or use **Scan Workspace*
 SonarQube Community Edition analyses a single branch per project. The history entry on each
 ticket records what was measured at the time.
 
+### A security review compares with the wrong branch
+
+The setup screen says which branch it uses and why. An environment made by an older BFAST, or on a
+branch that already existed, does not record where it came from. Set **Compare with** in the settings
+(**Scan** → **Security reviews and audits**).
+
+### A security review shows other people's commits
+
+Your branch merged a newer main branch than your local copy has. Update the local branch it compares
+with, then review again.
+
+### A security review is incomplete
+
+The change is larger than the review may read. Split the work, or raise `maxDiffBytes` in
+[`audit.cloudflare`](./settings.mdx#audit) if the model can hold more.
+
+### A security audit: "The sandbox could not be made"
+
+The tab says why.
+
+| Reason | Do |
+|---|---|
+| A service and a setting *is not something a sealed copy can have* | The stack needs something that cannot be sealed, such as `privileged`. Leave that service out of the compose files BFAST uses, or continue without a sandbox. |
+| *it mounts …, which is outside the repository* | Mount a folder of the repository instead |
+| A container does not become healthy | It may need a `.env`: one that git ignores, or that is a link out of the repository, is not copied. Set **Test values for the copy** to a file of made-up values. |
+| *The app answered 200 before its network was cut off, and 502 after it* | The app needs the Internet to work, so it cannot be attacked sealed |
+| *Docker has no addresses left that nobody on this machine uses* | Remove networks you no longer need (`docker network ls`, then `docker network rm <name>`), or give Docker more under `default-address-pools` in its `daemon.json` |
+| *The seal could not be checked* | This machine had no Internet, or a firewall blocks Docker. BFAST does not guess: without a check there is no sandbox. |
+
+### A security audit cannot use the Isolated VM
+
+The setup screen says what is missing:
+
+- *This machine has no KVM*: Docker's machine has no `/dev/kvm`. On a computer of your own, switch virtualization
+  on in the BIOS. On a rented or virtual server, ask whoever runs it for **nested virtualization**. Docker
+  Desktop on macOS has none.
+- *It needs an Anthropic API key*: make one in the [Claude Console](https://platform.claude.com/), then run
+  **BFAST: Set API Key for Isolated VM**. Being signed in to Claude Code yourself is not enough, because that sign-in
+  stays on your machine.
+- *Docker has … GB of disk left*: free some space, for example with `docker builder prune`.
+
+*The virtual machine stopped. … less than 3 GB of disk is left* means that your stack filled the disk. The
+machine was stopped before your own system ran out.
+
+*The virtual machine's disk could not be made* most often means that a download failed. **Show Log** has the last
+lines. **Prepare** starts over.
+
+When a stack needs more memory, raise [`vmMemory`](./settings.mdx#audit).
+
+### A security audit warns that the agent may not ask before it runs a command
+
+The setup screen names the reason. In Local Docker the agents have your permissions, so its question is your only chance
+to stop a command.
+
+- *It starts in auto mode*: Claude Code's default. Switch the session to **Manual** before you press Enter, with
+  Shift+Tab in a terminal or the mode button in the extension. To always start that way, set
+  `"permissions": { "defaultMode": "default" }` in `~/.claude/settings.json`.
+- *`Bash` is allowed in …*: take that rule out of the `allow` list of the file it names.
+
+Or choose [Isolated VM](../guides/security-audit.mdx#isolated-vm), where the agents cannot reach your machine.
+
+### A security audit started more agents than its limit
+
+In Local Docker BFAST can only warn you: stop the agent in your coding agent, then **End audit**. In an Isolated VM the
+agents over the limit are refused, and an audit that gets around that is cut off from Claude. What it wrote until then
+is kept.
+
+### A security audit cannot be ended
+
+The audit's tab says why, and BFAST keeps trying until it can.
+
+- *The last results could not be fetched from the virtual machine*: the machine is still there, with what the agent
+  wrote. A full disk is a common reason. Free some space and press **End audit** again. If it fails a second time, the
+  machine is removed and only what was fetched before is kept.
+- *The end of this audit could not be saved*: the results are there, but BFAST cannot write in `.bfast/security/`. Free
+  some space, or give your user the right to write there.
+- *The virtual machine could not be removed, so Claude Code goes on in it*: Docker did not answer. While it is there,
+  Claude Code can still use your API key. Check that Docker runs.
+
+If you cannot fix the reason now, **End audit** once more lets you start another audit. A virtual machine that is
+left is in the **Environments** section: right-click its row and choose **Remove Sandbox**.
+
+### A security audit is gone after the connection was lost
+
+*The VS Code window that was preparing this audit is gone, and it was not ready yet*: the old window ended
+before the copy was finished. Nothing was handed over and the half-made copy is removed. Prepare it again.
+
+### A security audit says "Nothing runs yet"
+
+BFAST fills in the sentence and leaves **Enter** to you. Press it in the agent's tab or terminal: the audit's
+tab changes within a second or two. If you closed the agent, use **Open … again** or **Copy sentence**. In the
+sidebar the audit reads *press Enter in Claude Code* until then.
+
+### A security audit does not have my latest work
+
+You picked another branch than the one that is open, and then its **last commit** is audited. The setup screen
+names the folder where that branch has work that is not committed. Commit it, or open that folder in VS Code
+and audit there: the branch that is open is audited as it is.
+
+*The branch you chose is not there any more* on the setup screen, or *The branch … is not there any more*, means that it was deleted since, most often after a merge. **Reproduce**
+needs the branch the audit was of.
+
+### A security audit runs, and the tab shows little
+
+The first attack can take a while: the agents read the code first. **Activity** shows every step meanwhile. A
+line that stands still for a minute usually means that Claude Code asks for permission: look at its tab.
+
+If there is no **Activity**, BFAST found no record of the session. It looks in `~/.claude/projects`, or in
+`CLAUDE_CONFIG_DIR` when that is set for VS Code as well.
+
+### A security audit says "The results could not be checked"
+
+The agent said it was done, and its file does not pass the method's own check. The line says what is wrong.
+Tell the agent to fix that: the tab goes on by itself once the file passes.
+
+### A finding "Could not be run"
+
+The attack's script broke on the changed code, often because an address moved. Open the script to see
+what it does. This is not proof of a fix.
+
+BFAST runs a script that breaks again for three minutes, because a part of your app may still be starting. If
+what it printed is an error such as `502 Bad Gateway`, your stack needs longer than that in the copy. Give the
+slow service a `healthcheck` in your compose file: BFAST waits for that before the first attack.
+
 ## UI design
 
 ### "The answer did not contain an HTML page"
@@ -280,6 +418,12 @@ Some controls are wired with attributes such as `onclick="…"`. The preview run
 page's `<script>` blocks, so those controls do nothing in the tab. **Open in browser** shows
 them working. To fix the page, click **Request changes…** and ask for the handlers to be
 added from the script with `addEventListener`.
+
+### "BFAST deleted the Claude sign-in token it had stored"
+
+You had stored a token with **Set AI OAuth token**, a command that 0.4.0 no longer has: Anthropic does not let other
+tools keep the sign-in of a Claude plan. Run `claude` in a terminal and sign in, which keeps using your plan, or store
+a key with **BFAST: Set AI API key**.
 
 ### "Not logged in · Please run /login"
 
@@ -327,7 +471,9 @@ No. Tickets are markdown and YAML files in the repository.
 ### Is anything sent to a server?
 
 BFAST itself has no backend. The AI assistant sends prompts to Anthropic through the Claude
-CLI or SDK you configured. A scan sends analysis data to the SonarQube you chose.
+CLI or SDK you configured. A scan sends analysis data to the SonarQube you chose. A
+security review is a run of the AI assistant, and a security audit one of your coding agent; nothing goes
+to Cloudflare.
 
 ### Where are my API keys?
 

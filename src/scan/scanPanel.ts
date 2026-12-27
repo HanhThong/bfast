@@ -11,7 +11,6 @@
 // and each button into a call. That is what lets the same flow be driven by a
 // test with no UI at all.
 
-import * as path from 'path';
 import * as vscode from 'vscode';
 import { planCoverage } from './scanCoverage';
 import { scanRunDeps, type ScanServices } from './scanServices';
@@ -19,6 +18,7 @@ import { runScan } from './scanRunner';
 import { scanMode } from '../settings/scanSettings';
 import type { ScanPhase, ScanTargetRef } from './scanReport';
 import { HostToScan, ScanToHost } from '../shared/protocol';
+import { openReported } from '../host/openReported';
 import { renderWebviewHtml } from '../host/webviewHtml';
 import { unhandled } from '../platform/exhaustive';
 
@@ -308,35 +308,9 @@ export class ScanPanel {
 		}
 	}
 
-	/**
-	 * Opens the file an issue is on.
-	 *
-	 * The path arrived over the network, so it is joined onto the run's own
-	 * directory and refused if it escapes — the `safeLinkHref` posture, applied to
-	 * a filesystem path.
-	 */
+	/** Opens the file an issue is on; the path arrived over the network. */
 	private async openIssue(file: string, line?: number): Promise<void> {
-		const root = this.target.directory;
-		const resolved = path.resolve(root, file);
-		const inside =
-			resolved === root || resolved.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
-		if (!inside) {
-			void vscode.window.showWarningMessage(
-				`BFAST will not open \`${file}\` — it is outside the folder that was scanned.`
-			);
-			return;
-		}
-
-		try {
-			const document = await vscode.workspace.openTextDocument(vscode.Uri.file(resolved));
-			const at = Math.max(0, (line ?? 1) - 1);
-			await vscode.window.showTextDocument(document, {
-				preview: false,
-				selection: new vscode.Range(at, 0, at, 0)
-			});
-		} catch {
-			void vscode.window.showWarningMessage(`BFAST could not open \`${file}\`.`);
-		}
+		await openReported(this.target.directory, file, line, 'scanned');
 	}
 
 	/** Opens a page on the scan server, and only on the scan server. */

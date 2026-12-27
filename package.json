@@ -13,7 +13,7 @@
   "bugs": {
     "url": "https://github.com/HanhThong/bfast/issues"
   },
-  "version": "0.3.0",
+  "version": "0.4.0",
   "engines": {
     "vscode": "^1.134.0"
   },
@@ -99,8 +99,8 @@
         "category": "BFAST"
       },
       {
-        "command": "bfast.setAiOauthToken",
-        "title": "Set AI OAuth token",
+        "command": "bfast.setVmApiKey",
+        "title": "Set API Key for Isolated VM",
         "category": "BFAST"
       },
       {
@@ -327,6 +327,55 @@
       {
         "command": "bfast.openScanResults",
         "title": "Open Scan Results",
+        "category": "BFAST"
+      },
+      {
+        "command": "bfast.runSecurityReview",
+        "title": "Run Security Review",
+        "category": "BFAST",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "bfast.reviewWorkspaceChanges",
+        "title": "Run Security Review of Workspace Changes",
+        "shortTitle": "Review Workspace Changes",
+        "category": "BFAST",
+        "icon": "$(play)"
+      },
+      {
+        "command": "bfast.securityAudit",
+        "title": "Security Audit…",
+        "category": "BFAST",
+        "icon": "$(play)"
+      },
+      {
+        "command": "bfast.openSecurityAudit",
+        "title": "Open Security Audit",
+        "category": "BFAST"
+      },
+      {
+        "command": "bfast.reproduceFindings",
+        "title": "Reproduce Findings",
+        "category": "BFAST"
+      },
+      {
+        "command": "bfast.removeAuditSandbox",
+        "title": "Remove Sandbox",
+        "category": "BFAST"
+      },
+      {
+        "command": "bfast.deleteAudit",
+        "title": "Delete Audit…",
+        "category": "BFAST"
+      },
+      {
+        "command": "bfast.removeAuditVmDisk",
+        "title": "Remove the Isolated VM Disk…",
+        "category": "BFAST"
+      },
+      {
+        "command": "bfast.openSecurityReview",
+        "title": "Open Security Review",
         "category": "BFAST"
       },
       {
@@ -703,6 +752,42 @@
           "when": "false"
         },
         {
+          "command": "bfast.runSecurityReview",
+          "when": "false"
+        },
+        {
+          "command": "bfast.openSecurityReview",
+          "when": "false"
+        },
+        {
+          "command": "bfast.securityAudit",
+          "when": "bfast.configured"
+        },
+        {
+          "command": "bfast.openSecurityAudit",
+          "when": "false"
+        },
+        {
+          "command": "bfast.reproduceFindings",
+          "when": "false"
+        },
+        {
+          "command": "bfast.removeAuditSandbox",
+          "when": "false"
+        },
+        {
+          "command": "bfast.deleteAudit",
+          "when": "false"
+        },
+        {
+          "command": "bfast.removeAuditVmDisk",
+          "when": "bfast.configured"
+        },
+        {
+          "command": "bfast.reviewWorkspaceChanges",
+          "when": "bfast.configured"
+        },
+        {
           "command": "bfast.startScanServer",
           "when": "false"
         },
@@ -913,12 +998,12 @@
         },
         {
           "command": "bfast.openContainerLog",
-          "when": "view == bfast.environments && viewItem == environmentContainer",
+          "when": "view == bfast.environments && viewItem =~ /^(environment|audit)Container$/",
           "group": "inline@1"
         },
         {
           "command": "bfast.openContainerLog",
-          "when": "view == bfast.environments && viewItem == environmentContainer",
+          "when": "view == bfast.environments && viewItem =~ /^(environment|audit)Container$/",
           "group": "1_open@1"
         },
         {
@@ -935,6 +1020,21 @@
           "command": "bfast.runScan",
           "when": "view == bfast.environments && viewItem =~ /^environment:(stopped|running|error|unknown)/",
           "group": "3_scan@1"
+        },
+        {
+          "command": "bfast.runSecurityReview",
+          "when": "view == bfast.environments && viewItem =~ /^environment:(stopped|running|error|unknown)/",
+          "group": "3_scan@2"
+        },
+        {
+          "command": "bfast.openSecurityAudit",
+          "when": "view == bfast.environments && viewItem =~ /^auditCopy:/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "bfast.removeAuditSandbox",
+          "when": "view == bfast.environments && viewItem == auditCopy:left",
+          "group": "9_delete@1"
         },
         {
           "command": "bfast.startScanServer",
@@ -1020,6 +1120,51 @@
           "command": "bfast.openScanResults",
           "when": "view == bfast.scan && viewItem =~ /^scanRun:/",
           "group": "1_open@1"
+        },
+        {
+          "command": "bfast.reviewWorkspaceChanges",
+          "when": "view == bfast.scan && viewItem == securityReviews",
+          "group": "inline@1"
+        },
+        {
+          "command": "bfast.reviewWorkspaceChanges",
+          "when": "view == bfast.scan && viewItem == securityReviews",
+          "group": "1_open@1"
+        },
+        {
+          "command": "bfast.securityAudit",
+          "when": "view == bfast.scan && viewItem == securityAudits",
+          "group": "inline@1"
+        },
+        {
+          "command": "bfast.securityAudit",
+          "when": "view == bfast.scan && viewItem == securityAudits",
+          "group": "1_open@1"
+        },
+        {
+          "command": "bfast.openSecurityAudit",
+          "when": "view == bfast.scan && viewItem =~ /^auditRun:/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "bfast.reproduceFindings",
+          "when": "view == bfast.scan && viewItem =~ /^auditRun:(complete|incomplete):confirmed/",
+          "group": "2_run@1"
+        },
+        {
+          "command": "bfast.removeAuditSandbox",
+          "when": "view == bfast.scan && viewItem =~ /^auditRun:.*:sandbox$/",
+          "group": "3_remove@1"
+        },
+        {
+          "command": "bfast.deleteAudit",
+          "when": "view == bfast.scan && viewItem =~ /^auditRun:/",
+          "group": "3_remove@2"
+        },
+        {
+          "command": "bfast.openSecurityReview",
+          "when": "view == bfast.scan && viewItem =~ /^securityReview:/",
+          "group": "1_open@1"
         }
       ]
     },
@@ -1041,10 +1186,11 @@
     "vsix": "vsce package --no-dependencies",
     "package": "npm run compile:tsc && node esbuild.js --production",
     "compile": "npm run compile:tsc && npm run compile:web",
-    "compile:tsc": "tsc -p ./",
+    "skills": "node scripts/audit-skills.js",
+    "compile:tsc": "npm run skills && tsc -p ./",
     "compile:web": "node esbuild.js",
     "typecheck:web": "tsc -p src/webview",
-    "watch:tsc": "tsc -watch -p ./",
+    "watch:tsc": "npm run skills && tsc -watch -p ./",
     "watch:web": "node esbuild.js --watch",
     "pretest": "npm run compile && npm run typecheck:web && npm run verify:esm && npm run verify:webview && npm run lint",
     "lint": "eslint src",

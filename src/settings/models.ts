@@ -12,6 +12,26 @@
 // that shipped after the extension did is typed in and passes everywhere.
 // docs/ai/models.md is the spec.
 
+/**
+ * How hard a model may be asked to think, least first. The protocol's own list —
+ * `--effort` on the CLI and `effort` on the SDK take these five and nothing else
+ * — so unlike a model id it is a closed set. docs/ai/effort.md is the spec.
+ */
+export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
+
+export const EFFORT_LABEL: Record<EffortLevel, string> = {
+	low: 'Low',
+	medium: 'Medium',
+	high: 'High',
+	xhigh: 'Extra high',
+	max: 'Maximum'
+};
+
+export function isEffortLevel(value: unknown): value is EffortLevel {
+	return (EFFORT_LEVELS as readonly unknown[]).includes(value);
+}
+
 export interface ModelOption {
 	/** What is stored and what reaches `--model` / the SDK's `model`. */
 	id: string;
@@ -21,6 +41,11 @@ export interface ModelOption {
 	hint: string;
 	/** An alias is Claude Code's to resolve; an id names one release. */
 	kind: 'alias' | 'id';
+	/**
+	 * The effort levels it takes, when that is not all five. Empty means it takes
+	 * none, and `aiEffort` then sends nothing.
+	 */
+	effort?: readonly EffortLevel[];
 }
 
 /**
@@ -40,11 +65,17 @@ export const MODELS: readonly ModelOption[] = [
 	{ id: 'claude-opus-5-5', label: 'Claude Opus 5.5', hint: 'most capable', kind: 'id' },
 	{ id: 'claude-opus-5', label: 'Claude Opus 5', hint: 'previous Opus', kind: 'id' },
 	{ id: 'claude-sonnet-5', label: 'Claude Sonnet 5', hint: 'balanced', kind: 'id' },
-	{ id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5', hint: 'fastest, cheapest', kind: 'id' },
+	{ id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5', hint: 'fastest, cheapest', kind: 'id', effort: [] },
 	{ id: 'claude-fable-5-1', label: 'Claude Fable 5.1', hint: 'the frontier tier', kind: 'id' },
 	{ id: 'claude-fable-5', label: 'Claude Fable 5', hint: 'the frontier tier, previous release', kind: 'id' },
 	{ id: 'claude-opus-4-8', label: 'Claude Opus 4.8', hint: 'older Opus', kind: 'id' },
-	{ id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', hint: 'previous Sonnet', kind: 'id' }
+	{
+		id: 'claude-sonnet-4-6',
+		label: 'Claude Sonnet 4.6',
+		hint: 'previous Sonnet',
+		kind: 'id',
+		effort: ['low', 'medium', 'high', 'max']
+	}
 ];
 
 /** What a picker can tell apart from a custom value. */
@@ -84,4 +115,13 @@ export function modelLabel(id: string | undefined): string {
 		return 'provider default';
 	}
 	return MODELS.find((model) => model.id === id)?.label ?? id;
+}
+
+/**
+ * The levels to offer for a model. All five for one the list does not know: a
+ * model that shipped after the extension did must not lose the dial, and Claude
+ * Code quietly lowers a level the model does not have.
+ */
+export function effortLevels(model: string | undefined): readonly EffortLevel[] {
+	return MODELS.find((option) => option.id === model)?.effort ?? EFFORT_LEVELS;
 }
