@@ -303,7 +303,7 @@ function relative<K extends string>(key: K, value: unknown): Partial<Record<K, s
 }
 
 /** Why a relative path is unusable, finishing a sentence, or `undefined`. */
-function pathError(value: string): string | undefined {
+export function pathError(value: string): string | undefined {
 	if (value.startsWith('/') || /^[a-zA-Z]:/.test(value)) {
 		return 'must be relative to the workspace, not absolute.';
 	}

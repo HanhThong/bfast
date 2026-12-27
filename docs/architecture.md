@@ -19,7 +19,7 @@ extension.ts            which features exist, and what each is handed
    │
 modules/                one activate<Feature>(core, deps) per feature
    │
-<feature folders>       data  ai  board  commit  design  environments  implement  mcp  scan  settings  testing
+<feature folders>       data  ai  audit  board  commit  design  environments  implement  mcp  scan  settings  testing
    │
 host/                   vscode glue with no feature of its own
 platform/               vscode-free helpers every feature shares
@@ -39,6 +39,9 @@ argument in `extension.ts`. Today those are:
 |---|---|---|
 | tracker (type change) | environments | `hasEnvironment(id)` |
 | scan | environments | `resolveDirectory(ticketId)` — the worktree to analyse |
+| scan | audit | `audit()` — the security audit's rows in the Code Quality section, read at call time |
+| environments | audit | `auditCopies()` — the sealed copy an audit attacks, as a row, read at call time |
+| audit | tracker, ai, environments, scan, implement | the store, the provider and its slots, a ticket's environment, the source repository, the section's channel and `refresh`, the coding agent |
 | mcp | tracker, tests, environments, scan | stores, `batches`, `startScan` |
 | board | tracker, ai, tests, implement, mcp | their module objects |
 

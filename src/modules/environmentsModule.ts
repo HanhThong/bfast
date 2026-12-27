@@ -11,6 +11,7 @@ import {
 import { configuredEnvironmentProvider } from '../environments/environmentRegistry';
 import { EnvironmentStore } from '../environments/environmentStore';
 import { outputProgress } from '../host/outputProgress';
+import { auditCopyDescriptor, type AuditCopy } from '../environments/auditCopy';
 import { pollWhileVisible } from '../host/pollWhileVisible';
 import { registerRevivable } from '../host/revivable';
 import { ContainerLogPanel } from '../environments/containerLogPanel';
@@ -26,10 +27,18 @@ const BOARD_OPENED_KEY = 'bfast.environmentBoardOpened';
 
 export interface EnvironmentsModuleDeps {
 	tickets: TicketStore;
+	/** The sealed copies security audits attack, for their rows. Read at call time. */
+	auditCopies(): Promise<AuditCopy[]>;
 }
 
 export interface EnvironmentsModule extends FeatureModule {
 	store: EnvironmentStore;
+	/** The repository worktrees are cut from — not this window's folder, in a worktree's window. */
+	repositoryRoot(): string | undefined;
+	/** The folder outside the workspace where its worktrees are. */
+	worktreesRoot(): string | undefined;
+	/** Reads the section again. */
+	refresh(): void;
 	/**
 	 * A worktree window announces its story by opening that ticket's board —
 	 * once per workspace, or reopening the window would fight the user over
@@ -54,11 +63,18 @@ export function activateEnvironments(
 		provider,
 		onProgress: outputProgress(output)
 	});
-	const tree = new EnvironmentTreeProvider({ environments: store, tickets: deps.tickets });
+	const tree = new EnvironmentTreeProvider({
+		environments: store,
+		tickets: deps.tickets,
+		auditCopies: deps.auditCopies
+	});
 	const view = vscode.window.createTreeView('bfast.environments', { treeDataProvider: tree });
 
 	return {
 		store,
+		repositoryRoot: () => context.repositoryRoot(),
+		worktreesRoot: () => context.worktreesRoot(),
+		refresh: () => tree.refresh(),
 		async openWorktreeBoard() {
 			const folder = workspace.folder();
 			if (!folder) {
@@ -115,16 +131,8 @@ export function activateEnvironments(
 					void tree.poll();
 				}
 			}),
-			view.onDidExpandElement(({ element }) => {
-				if (element.kind === 'environment') {
-					tree.setExpanded(element.environment.id, true);
-				}
-			}),
-			view.onDidCollapseElement(({ element }) => {
-				if (element.kind === 'environment') {
-					tree.setExpanded(element.environment.id, false);
-				}
-			}),
+			view.onDidExpandElement(({ element }) => tree.setExpanded(element, true)),
+			view.onDidCollapseElement(({ element }) => tree.setExpanded(element, false)),
 			{ dispose: store.onDidChange(() => tree.refresh()) },
 			// Whoever restarted it — a row's menu or an MCP client — a log tab open
 			// on the container says why its stream ended and follows it again. The
@@ -171,12 +179,16 @@ export function activateEnvironments(
 				if (!saved?.environmentId || !saved.containerName) {
 					return false;
 				}
+				const { environmentId, containerName } = saved;
 				await ContainerLogPanel.revive(
 					panel,
 					extension.extensionUri,
 					store,
-					saved.environmentId,
-					saved.containerName
+					(await store.find(environmentId)) ??
+						(await deps.auditCopies())
+							.filter((copy) => containerName.startsWith(`${copy.projectName}-`))
+							.map(auditCopyDescriptor)[0],
+					containerName
 				);
 				return true;
 			})

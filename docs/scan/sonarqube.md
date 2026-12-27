@@ -26,6 +26,10 @@ Every invocation receives `BFAST_SONAR_PORT` and `BFAST_SONAR_PROJECT` in its en
 **`down` included**, because a compose file using `${BFAST_SONAR_PORT:?}` refuses to even
 parse without it.
 
+That `up` may get one more file, `--file -`, with the addresses of the server's network, when Docker's own
+choice could cut off somebody connected to the machine:
+[Which addresses the networks get](../environments/docker-compose.md#which-addresses-the-networks-get).
+
 Three deliberate absences from that `up`:
 
 - **No `--build`.** There is nothing to build; the images are published.

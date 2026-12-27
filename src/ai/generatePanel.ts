@@ -74,7 +74,13 @@ export class GeneratePanel {
 
 	/** What `generateStart` supplied, read back by the asks that never wait. */
 	private submitted:
-		| { agent?: string; instruction: string; continueSession: boolean; model?: string }
+		| {
+				agent?: string;
+				instruction: string;
+				continueSession: boolean;
+				model?: string;
+				effort?: string;
+		  }
 		| undefined;
 
 	/** Resolved by `generateChoose`, `generateRefine` or `generateCancel`. */
@@ -195,7 +201,8 @@ export class GeneratePanel {
 					agent: message.agent,
 					instruction: message.instruction,
 					continueSession: message.continueSession,
-					model: message.model
+					model: message.model,
+					effort: message.effort
 				};
 				await this.run();
 				break;
@@ -268,7 +275,8 @@ export class GeneratePanel {
 			unavailable: availability.message,
 			providerLabel: this.services.ai?.label,
 			// What "Default" in the picker means.
-			model: this.services.aiSettings?.()?.model
+			model: this.services.aiSettings?.()?.model,
+			effort: this.services.aiSettings?.()?.effort
 		});
 		this.postSession();
 	}
@@ -326,6 +334,7 @@ export class GeneratePanel {
 
 			// A name only; the flow sanitises it before it becomes an argv element.
 			pickModel: async () => this.submitted?.model,
+			pickEffort: async () => this.submitted?.effort,
 
 			pickChildren: async (titles, _parent, followUps) => {
 				if (this.disposed) {

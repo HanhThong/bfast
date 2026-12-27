@@ -4,6 +4,9 @@ node_modules
 .vscode-test/
 *.vsix
 
+# Made by `npm run package`, from what the bundles hold.
+THIRD_PARTY_NOTICES.txt
+
 # Scratch trackers and settings the integration tests write into the fixture.
 src/test/fixtures/workspace/.tracker*/
 src/test/fixtures/workspace/.vscode/

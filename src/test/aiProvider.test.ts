@@ -305,7 +305,7 @@ suite('BFAST Claude Agent SDK provider', () => {
 	};
 
 	/** A stub `AiContext`; nothing here touches `vscode` or the real SDK. */
-	function context(credentials: { apiKey?: string; oauthToken?: string } = { apiKey: 'k' }) {
+	function context(credentials: { apiKey?: string } = { apiKey: 'k' }) {
 		return {
 			workingDirectory: () => 'd:/work',
 			credentials: () => Promise.resolve(credentials),
@@ -416,6 +416,25 @@ suite('BFAST Claude Agent SDK provider', () => {
 		assert.ok(!('settings' in (sdk.seen.options ?? {})));
 		// No CLAUDE.md, no user settings, and above all no user hooks.
 		assert.deepStrictEqual(sdk.seen.options?.settingSources, []);
+	});
+
+	test('a review brings its own system prompt, effort and closed read-only tools', async () => {
+		const sdk = stubSdk([
+			{ type: 'system', subtype: 'init', model: 'claude-opus-5', effort: 'high' },
+			{ type: 'result', subtype: 'success', result: 'x' }
+		]);
+		const result = await build(sdk).run({
+			instruction: '',
+			prompt: 'p',
+			systemPrompt: 'You review.',
+			effort: 'high',
+			tools: ['Read', 'Glob', 'Grep']
+		}).completed;
+
+		assert.strictEqual(sdk.seen.options?.systemPrompt, 'You review.');
+		assert.strictEqual(sdk.seen.options?.effort, 'high');
+		assert.deepStrictEqual(sdk.seen.options?.tools, ['Read', 'Glob', 'Grep']);
+		assert.strictEqual(result.meta?.effort, 'high');
 	});
 
 	// A board run that may edit other tickets: the closed tool set and the rules

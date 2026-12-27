@@ -12,6 +12,8 @@
 
 import type { EnvironmentsSettings } from '../settings/environmentSettings';
 import { environmentComposeFiles, environmentProviderId } from '../settings/environmentSettings';
+import { networkOverride } from '../platform/composeNetworks';
+import type { addressesHere } from '../platform/freeSubnet';
 import type { ProcessRunner } from '../platform/runProcess';
 import { composeUpServicesArgs } from './composeCommand';
 import {
@@ -42,6 +44,8 @@ export interface MasterStackDeps {
 	runner: ProcessRunner;
 	/** The silence a bring-up may keep before it is stopped — the tests' own window. */
 	idleTimeoutMs: () => number;
+	/** Injected by tests: who a new network must keep clear of. */
+	addresses?: typeof addressesHere;
 }
 
 /** The sentence a service's tests carry when there is no master to bring anything up in. */
@@ -115,15 +119,29 @@ export function masterStack(deps: MasterStackDeps): MasterStack {
 				await deps.environments.runExclusive(
 					MASTER_ENVIRONMENT_ID,
 					async (master, track) => {
+						const files = environmentComposeFiles(deps.settings());
+						const stack = {
+							cwd: master.worktreePath,
+							env: { ...process.env, ...stackEnvironment(master) }
+						};
+						// This `up` may be the stack's first, and on a stack that runs it
+						// has to ask for the networks that are there.
+						const override = await networkOverride({
+							...stack,
+							runner: deps.runner,
+							project: master.projectName,
+							files,
+							track,
+							...(deps.addresses ? { addresses: deps.addresses } : {})
+						});
+						if (override) {
+							run.onOutput(`${override.note}\n`);
+						}
 						const child = deps.runner({
 							executable: 'docker',
-							args: composeUpServicesArgs(
-								master.projectName,
-								environmentComposeFiles(deps.settings()),
-								services
-							),
-							cwd: master.worktreePath,
-							env: { ...process.env, ...stackEnvironment(master) },
+							args: composeUpServicesArgs(master.projectName, override ? [...files, '-'] : files, services),
+							...stack,
+							...(override ? { stdin: override.file } : {}),
 							idleTimeoutMs: deps.idleTimeoutMs(),
 							onOutput: (text) => run.onOutput(text)
 						});

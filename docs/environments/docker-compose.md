@@ -42,6 +42,10 @@ tweaks (published ports, dev volumes) over a compose file the team also uses
 elsewhere. Every file in the chain must exist in the worktree — a missing one
 refuses the operation naming the path.
 
+Start may add one more file at the end, `--file -`, which BFAST writes to the command's stdin and never to
+your repository. It holds the addresses of your networks, and only when Docker's own choice could cut
+somebody off: see [Which addresses the networks get](#which-addresses-the-networks-get).
+
 Delete removes containers, networks and volumes — **not** the images the builds produced
 (`<project>-<service>`); prune those with `docker image prune -a` when they pile up.
 
@@ -185,6 +189,33 @@ via the host-published port, so pass it through:
     environment:
       API_URL: "http://localhost:${BACKEND_PORT:?}"
 ```
+
+### Which addresses the networks get
+
+A Docker network is a route on the machine: every answer to an address in its range goes into it. Docker
+takes the next free range of its pools and keeps clear of its own networks and the machine's links. Somebody
+connected over SSH from behind the default gateway is neither, so a new network can cover them. Their
+connection dies, and stays dead until the stack is stopped.
+
+So before an `up`, on Linux, BFAST looks at who is connected to the machine (`/proc/net/tcp` and `tcp6`, the
+name servers, and the SSH connection VS Code's server was started over). **When none of them is in a range
+Docker could give away, it changes nothing**, which is every machine you sit at. Otherwise it gives each new
+network a range of 256 addresses that nobody uses, from `10.213.0.0/16` or, where `default-address-pools` is
+set, from those pools. With none free, Start is refused with the reason.
+
+- **A network that exists is never moved.** Compose stops every container on a network to change its
+  addresses. A network BFAST chose for carries the label `bfast.subnet`, and later commands ask for the same
+  range again, whoever is connected by then.
+- **Your own choice stays.** A network with an `ipam.config`, an `external` one, one with a driver other than
+  `bridge` and one with `enable_ipv6` are left alone.
+- **A stack must not count on its range.** A rule that trusts `172.16.0.0/12`, in a proxy for example, does
+  not cover `10.213.0.0/16`. Give such a network an `ipam.config` of its own.
+- **`docker compose up` by hand** in such an environment does not know the range, so Compose moves the network
+  back to Docker's choice and restarts the containers. Use **Start**.
+
+The code is `src/platform/composeNetworks.ts`, shared with [SonarQube](../scan/sonarqube.md) and with the
+services that [tests bring up](../tests/services.md). An audit's copy has a compose file of BFAST's own, so
+there the range is [always chosen](../audit/sandbox.md#where-its-network-goes).
 
 ### Isolation rules
 

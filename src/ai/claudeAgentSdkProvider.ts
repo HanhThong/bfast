@@ -11,7 +11,7 @@
 // `availability()` is for: it degrades to a greyed-out button with a reason,
 // and the rest of BFAST never notices.
 
-import { agentEnvironment, type AiContext } from './aiContext';
+import { agentEnvironment, type AiContext, type AiCredentials } from './aiContext';
 import {
 	AiCancelledError,
 	AiError,
@@ -25,7 +25,7 @@ import {
 	type AiRun
 } from './aiProvider';
 import { loadClaudeSdk, type SdkLoader, type SdkOptions } from './claudeSdkModule';
-import { ALLOWED_TOOLS } from './claudeCliProvider';
+import { ALLOWED_TOOLS, assertReadOnlyTools } from './claudeCliProvider';
 import { AgentStream, type AgentMessage } from './messageStream';
 import { DEFAULT_IDLE_TIMEOUT_MS, IdleWatchdog, idleTimeoutMessage } from '../platform/idleWatchdog';
 import { systemPromptFor } from './systemPrompt';
@@ -53,14 +53,14 @@ export class ClaudeAgentSdkProvider implements AiProvider {
 			};
 		}
 
-		const { apiKey, oauthToken } = await this.context.credentials();
-		if (!apiKey && !oauthToken) {
+		const { apiKey } = await this.context.credentials();
+		if (!apiKey) {
 			return {
 				ok: false,
 				reason: 'no-credentials',
 				message:
-					'No credentials for the AI assistant. Run “BFAST: Set AI API key” from the ' +
-					'command palette.'
+					'The Claude Agent SDK needs an Anthropic API key. Run “BFAST: Set AI API key” from ' +
+					'the command palette, or choose the Claude CLI in the settings to use your Claude plan.'
 			};
 		}
 
@@ -148,10 +148,10 @@ export class ClaudeAgentSdkProvider implements AiProvider {
 		onProgress: AiProgressListener | undefined
 	): Promise<AiResult> {
 		const credentials = await this.context.credentials();
-		if (!credentials.apiKey && !credentials.oauthToken) {
+		if (!credentials.apiKey) {
 			// Checked before the module is touched, so a missing key is a clear
 			// message rather than an install error.
-			throw new AiError('no-credentials', 'No credentials for the AI assistant.');
+			throw new AiError('no-credentials', 'The Claude Agent SDK needs an Anthropic API key.');
 		}
 
 		const { query } = await this.load();
@@ -207,8 +207,11 @@ export class ClaudeAgentSdkProvider implements AiProvider {
 	private options(
 		request: AiRequest,
 		controller: AbortController,
-		credentials: { apiKey?: string; oauthToken?: string }
+		credentials: AiCredentials
 	): SdkOptions {
+		if (request.tools && !request.edits) {
+			assertReadOnlyTools(request.tools);
+		}
 		return {
 			// BFAST's own prompt, not the `claude_code` preset — see systemPrompt.ts.
 			systemPrompt: systemPromptFor(request),
@@ -224,7 +227,9 @@ export class ClaudeAgentSdkProvider implements AiProvider {
 						// A path, so a rule survives a comma in a folder name.
 						settings: request.edits.settingsFile
 					}
-				: {}),
+				: request.tools
+					? { tools: [...request.tools] }
+					: {}),
 
 			// Deny whatever is not allowed, and never ask: a headless webview has
 			// nowhere to answer. Not `bypassPermissions` — that approves everything
@@ -241,6 +246,7 @@ export class ClaudeAgentSdkProvider implements AiProvider {
 			cwd: request.workingDirectory,
 			maxTurns: request.maxTurns,
 			...(request.model ? { model: request.model } : {}),
+			...(request.effort ? { effort: request.effort } : {}),
 			// Continue the conversation that id names. `persistSession` is left at
 			// its default (on) — it is what makes a later resume possible at all.
 			...(request.resumeSessionId
@@ -253,11 +259,16 @@ export class ClaudeAgentSdkProvider implements AiProvider {
 
 			// The only path credentials take to the child. Never `process.env.X = …`:
 			// the extension host is shared with every other extension in the window.
-			env: agentEnvironment(credentials) as Record<string, string>,
+			// A plan's token stays out of it: the SDK is for API keys.
+			env: withoutPlanToken(agentEnvironment(credentials)) as Record<string, string>,
 
 			...(this.context.settings()?.executablePath
 				? { pathToClaudeCodeExecutable: this.context.settings()?.executablePath }
 				: {})
 		};
 	}
+}
+
+function withoutPlanToken({ CLAUDE_CODE_OAUTH_TOKEN: _, ...env }: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+	return env;
 }

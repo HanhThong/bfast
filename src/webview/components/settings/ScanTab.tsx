@@ -1,4 +1,5 @@
-// Code Quality: the tool, where its server is, and how the scanner runs.
+// Code Quality: SonarQube — the tool, where its server is, how the scanner runs —
+// and security reviews and audits below it.
 
 import {
 	DEFAULT_SCAN_IDLE_SECONDS,
@@ -18,6 +19,7 @@ import {
 	type ScannerMode,
 	type ScanToolId
 } from '../../../settings/scanSettings';
+import { AuditSection } from './AuditSection';
 import { SCAN_TOOL_LABEL, SCAN_MODE_LABEL, SCANNER_MODE_LABEL } from './shared';
 import type { SettingsFormState } from './useSettingsForm';
 
@@ -35,6 +37,8 @@ export function ScanTab({ form, hidden }: { form: SettingsFormState; hidden: boo
 
 	return (
 		<div className="tab-panel settings-panel" role="tabpanel" hidden={hidden}>
+			<details className="settings-section" open>
+				<summary className="settings-summary">SonarQube</summary>
 				<div className="settings-field">
 					<label className="settings-label" htmlFor="scanTool">
 						Tool
@@ -438,6 +442,8 @@ export function ScanTab({ form, hidden }: { form: SettingsFormState; hidden: boo
 					the credential row in the <strong>Code Quality</strong> section.
 				</p>
 				{scanError && <p className="settings-error">{scanError}</p>}
+			</details>
+			<AuditSection form={form} />
 		</div>
 	);
 }

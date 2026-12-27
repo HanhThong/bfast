@@ -1360,6 +1360,12 @@ body {
 	color: var(--vscode-descriptionForeground);
 }
 
+.settings-subheading {
+	margin: 8px 0 0;
+	font-size: 1em;
+	font-weight: 600;
+}
+
 .settings-field {
 	display: flex;
 	flex-direction: column;
@@ -1446,6 +1452,14 @@ body {
 	padding: 12px 14px;
 	border: 1px solid var(--vscode-panel-border);
 	border-radius: 3px;
+}
+
+/* Current Chromium lays a `details`'s content out in a box of its own, so the
+   gap above no longer reaches the fields inside it. */
+.settings-section[open]::details-content {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
 }
 
 .settings-section:not([open]) {
@@ -2116,6 +2130,586 @@ body {
 
 .scan-issue-location:hover {
 	text-decoration: underline;
+}
+
+/* ---------------------------------------------------------------------------
+   The security review tab. The generate tab's shell again; what is new is a
+   list of facts, a notice, and the steps of a run.
+   --------------------------------------------------------------------------- */
+
+.review code {
+	font-family: var(--vscode-editor-font-family);
+	overflow-wrap: anywhere;
+}
+
+.review-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.review-text {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.review-sub {
+	display: block;
+	color: var(--vscode-descriptionForeground);
+	font-size: 0.9em;
+}
+
+.review-facts {
+	margin: 0;
+}
+
+.review-fact {
+	display: grid;
+	grid-template-columns: minmax(9ch, 22%) minmax(0, 1fr);
+	gap: 12px;
+	padding: 7px 0;
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.review-fact:last-child {
+	border-bottom: none;
+	padding-bottom: 0;
+}
+
+.review-fact dt {
+	color: var(--vscode-descriptionForeground);
+}
+
+.review-fact dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.review-notice {
+	display: flex;
+	gap: 10px;
+	padding: 10px 12px;
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 4px;
+	background-color: var(--vscode-textCodeBlock-background);
+	overflow-wrap: anywhere;
+}
+
+.review-notice > div {
+	min-width: 0;
+}
+
+.review-notice > svg {
+	flex: none;
+	margin-top: 1px;
+	color: var(--vscode-descriptionForeground);
+}
+
+.review-notice.tone-ok > svg,
+.review-step.is-done .review-step-mark {
+	color: var(--vscode-charts-green);
+}
+
+.review-notice.tone-attention > svg {
+	color: var(--vscode-editorWarning-foreground);
+}
+
+.review-notice.tone-failed > svg {
+	color: var(--vscode-errorForeground);
+}
+
+.review-missing,
+.review-list {
+	margin: 0;
+	padding-left: 18px;
+}
+
+.review-steps {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.review-step {
+	display: flex;
+	gap: 10px;
+	color: var(--vscode-descriptionForeground);
+}
+
+.review-step.is-done,
+.review-step.is-now {
+	color: var(--vscode-foreground);
+}
+
+.review-step.is-now .review-step-title {
+	font-weight: 600;
+}
+
+.review-step-mark {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	margin-top: 1px;
+}
+
+.review-ring {
+	display: block;
+	width: 12px;
+	height: 12px;
+	margin: 2px;
+	border: 1.5px solid currentColor;
+	border-radius: 50%;
+}
+
+.review-step.is-now .review-ring {
+	border-color: var(--vscode-progressBar-background);
+	border-right-color: transparent;
+	animation: review-spin 1s linear infinite;
+}
+
+@keyframes review-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.review-step.is-now .review-ring {
+		animation: none;
+	}
+}
+
+.review-finding {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.review-finding-meta {
+	display: flex;
+	gap: 16px;
+	align-items: baseline;
+	color: var(--vscode-descriptionForeground);
+	font-size: 0.9em;
+}
+
+.review-finding-title {
+	margin: 0;
+	font-size: 1.05em;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.review-nowhere {
+	color: var(--vscode-editorWarning-foreground);
+}
+
+.review-severity {
+	flex: none;
+	min-width: 7ch;
+	font-size: 0.85em;
+	text-transform: uppercase;
+	color: var(--vscode-descriptionForeground);
+}
+
+.review-severity.severity-critical,
+.review-severity.severity-high {
+	color: var(--vscode-errorForeground);
+}
+
+.review-severity.severity-medium {
+	color: var(--vscode-editorWarning-foreground);
+}
+
+/* The middle of the label on the middle of the title's capitals. `vertical-align:
+   middle` centres on the small letters instead, which sits visibly low. Both texts
+   are trimmed to their capitals, or a font's own space above and below decides. */
+.experimental-title {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 8px;
+}
+
+.experimental-title > span {
+	text-box: trim-both cap alphabetic;
+}
+
+/* Its size and weight are its own, never the title's. */
+.experimental {
+	padding: 4px 6px;
+	border: 1px solid currentColor;
+	border-radius: 3px;
+	font-size: 11px;
+	font-weight: normal;
+	white-space: nowrap;
+	color: var(--vscode-errorForeground);
+}
+
+.review-notice.is-experimental {
+	border-color: var(--vscode-errorForeground);
+}
+
+.review-notice.is-experimental > svg,
+.review-notice.is-experimental strong {
+	color: var(--vscode-errorForeground);
+}
+
+/* Not proven: outlined, so that a guess is never read as a result. */
+.review-severity.is-guess {
+	padding: 0 5px;
+	border: 1px dashed currentColor;
+	border-radius: 3px;
+	text-align: center;
+}
+
+.review-other > summary {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	padding: 4px 0;
+	cursor: pointer;
+}
+
+/* `flex` takes the native marker away, so the row draws its own. */
+.review-other > summary::before {
+	content: '\203A';
+	flex: none;
+	width: 1ch;
+	color: var(--vscode-descriptionForeground);
+}
+
+.review-other[open] > summary::before {
+	transform: rotate(90deg);
+}
+
+.review-other > summary::-webkit-details-marker {
+	display: none;
+}
+
+.review-other-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.review-other > .review-finding {
+	padding: 4px 0 16px 2ch;
+}
+
+.review-link {
+	padding: 0;
+	border: none;
+	background: none;
+	font: inherit;
+	color: var(--vscode-textLink-foreground);
+	cursor: pointer;
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+
+.review-link.is-mono {
+	font-family: var(--vscode-editor-font-family);
+}
+
+.review-link:hover {
+	text-decoration: underline;
+}
+
+/* ---------------------------------------------------------------------------
+   The security audit tab: the review tab's parts and the Tests tab's box. What
+   is new is the row of phases, the counters and the coverage.
+   --------------------------------------------------------------------------- */
+
+.audit .tests-rows.tests-scroll {
+	padding: 6px;
+}
+
+.audit .generate-status,
+.audit .review-finding-meta {
+	margin: 0;
+}
+
+.audit-choices {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+/* VS Code underlines a link outside a paragraph, and the others here are in one. */
+.audit-choice a:not(:hover) {
+	text-decoration: none;
+}
+
+.audit-choice {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+}
+
+.audit-number {
+	max-width: 12ch;
+}
+
+.audit-heading {
+	margin: 4px 0 0;
+	font-size: 1em;
+	font-weight: 600;
+}
+
+.audit-ready,
+.audit-phases,
+.audit-legend {
+	display: flex;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.audit-ready {
+	flex-direction: column;
+	gap: 8px;
+}
+
+.audit-ready > li {
+	display: flex;
+	gap: 9px;
+	overflow-wrap: anywhere;
+}
+
+.audit-ready svg,
+.audit-sealed svg {
+	flex: none;
+	color: var(--vscode-charts-green);
+}
+
+.audit-phases {
+	flex-wrap: wrap;
+	gap: 12px 8px;
+}
+
+.audit-phases > li {
+	flex: 1 1 130px;
+	padding-top: 10px;
+	border-top: 3px solid var(--tests-line);
+	color: var(--vscode-descriptionForeground);
+}
+
+.audit-phases > li.is-done {
+	border-color: var(--vscode-charts-green);
+	color: var(--vscode-foreground);
+}
+
+.audit-phases > li.is-now {
+	border-color: var(--vscode-progressBar-background);
+	color: var(--vscode-foreground);
+	font-weight: 600;
+}
+
+.audit-phases .review-sub {
+	min-height: 1.4em;
+	font-weight: 400;
+}
+
+.audit-counters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px 24px;
+}
+
+.audit-counter,
+.audit-counter .generate-status {
+	font-size: 1.35em;
+	color: var(--vscode-foreground);
+	font-variant-numeric: tabular-nums;
+}
+
+.audit-counter .generate-status {
+	font-size: 1em;
+}
+
+.audit-sealed {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-left: auto;
+}
+
+.audit-now {
+	display: flex;
+	align-items: flex-start;
+	gap: 9px;
+	padding: 8px 10px;
+	border: 1px solid var(--tests-line);
+	border-radius: 3px;
+}
+
+.audit-now-text {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.audit-asks {
+	display: block;
+	max-height: 180px;
+	margin-top: 6px;
+	overflow-y: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.audit-activity {
+	max-height: 460px;
+}
+
+/* One step on one line, in columns: several agents write at once. */
+.audit-step {
+	display: grid;
+	grid-template-columns: 9ch minmax(9ch, 20ch) minmax(0, 1fr);
+	gap: 12px;
+	color: var(--vscode-descriptionForeground);
+	overflow-wrap: anywhere;
+}
+
+.audit-step-agent {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.audit-step.is-says,
+.audit-step.is-starts,
+.audit-step:last-child {
+	color: var(--vscode-foreground);
+}
+
+.audit-step.is-fails {
+	color: var(--vscode-errorForeground);
+}
+
+.audit-mark {
+	flex: none;
+	width: 16px;
+	text-align: center;
+	color: var(--vscode-descriptionForeground);
+}
+
+.audit-mark.is-shown {
+	color: var(--vscode-errorForeground);
+}
+
+.audit-mark.is-broke {
+	color: var(--vscode-editorWarning-foreground);
+}
+
+.audit-mark.is-ok {
+	color: var(--vscode-charts-green);
+}
+
+.audit-mark.review-ring {
+	box-sizing: border-box;
+	width: 12px;
+	border-color: var(--vscode-progressBar-background);
+	border-right-color: transparent;
+	animation: review-spin 1s linear infinite;
+}
+
+.tests-row[aria-current='true'] :is(.audit-mark, .review-severity) {
+	color: inherit;
+}
+
+.audit-replay {
+	display: flex;
+	gap: 8px;
+	padding: 5px 0;
+}
+
+.audit-bar {
+	display: flex;
+	gap: 2px;
+	height: 10px;
+	border-radius: 3px;
+	overflow: hidden;
+}
+
+.audit-bar > span,
+.audit-swatch {
+	background: var(--tests-line);
+}
+
+.audit-swatch {
+	display: inline-block;
+	width: 10px;
+	height: 10px;
+	margin-right: 3px;
+	border-radius: 2px;
+}
+
+.audit-bar > .is-done,
+.audit-swatch.is-done {
+	background: var(--vscode-charts-green);
+}
+
+.audit-bar > .is-now,
+.audit-swatch.is-now {
+	background: var(--vscode-progressBar-background);
+}
+
+.audit-bar > .is-missed,
+.audit-swatch.is-missed {
+	background: var(--vscode-editorWarning-foreground);
+}
+
+.audit-legend {
+	flex-wrap: wrap;
+	gap: 6px 18px;
+}
+
+.audit-table {
+	overflow-x: auto;
+}
+
+.audit-table table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.audit-table :is(th, td) {
+	padding: 7px 12px 7px 0;
+	border-bottom: 1px solid var(--tests-line);
+	font-weight: 400;
+	text-align: left;
+	vertical-align: top;
+	overflow-wrap: anywhere;
+}
+
+.audit-table th {
+	color: var(--vscode-descriptionForeground);
+}
+
+.audit-table td.is-done {
+	color: var(--vscode-charts-green);
+}
+
+.audit-table td.is-now {
+	color: var(--vscode-textLink-foreground);
+}
+
+.audit-table td.is-missed {
+	color: var(--vscode-editorWarning-foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.audit-mark.review-ring {
+		animation: none;
+	}
 }
 
 /* ------------------------------------------------------------------ tests */

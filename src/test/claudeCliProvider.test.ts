@@ -65,6 +65,25 @@ suite('BFAST Claude CLI provider', () => {
 	// A UI design's first run forks the project's conversation, and reads the
 	// environment's worktree. One `--add-dir` per directory: the flag is
 	// variadic, and a list behind one flag would swallow the next argument.
+	test('effort goes beside the model, and only when there is one', () => {
+		const fresh = agentArguments(request());
+		assert.deepStrictEqual(agentArguments(request({ model: 'opus', effort: 'high' })), [
+			...fresh, '--model', 'opus', '--effort', 'high'
+		]);
+	});
+
+	// A review reads text nobody vetted: it is not even shown the agent, web and
+	// messaging tools a plain run lists.
+	test('a review names its closed set of tools, which can only be the read-only ones', () => {
+		const review: AiRequest = { prompt: 'p', instruction: '', tools: ['Read', 'Glob', 'Grep'] };
+		assert.deepStrictEqual(agentArguments(review), [
+			...agentArguments(request()), '--tools', 'Read,Glob,Grep'
+		]);
+		for (const tool of ['Edit', 'Write', 'Bash', 'WebFetch', 'Task']) {
+			assert.throws(() => agentArguments({ ...review, tools: ['Read', tool] }), AiError, tool);
+		}
+	});
+
 	test('a forked resume and extra directories reach the argv, and nothing else does', () => {
 		const fresh = agentArguments(request());
 		assert.deepStrictEqual(

@@ -1,5 +1,9 @@
 import * as assert from 'assert';
 import {
+	EFFORT_LABEL,
+	EFFORT_LEVELS,
+	effortLevels,
+	isEffortLevel,
 	isModelId,
 	MAX_MODEL_ID_LENGTH,
 	MODEL_IDS,
@@ -68,6 +72,23 @@ suite('BFAST models', () => {
 		assert.strictEqual(sanitizeModelId('claude-opus-5'), 'claude-opus-5');
 		for (const bad of [undefined, null, '', '   ', 'a b', 42]) {
 			assert.strictEqual(sanitizeModelId(bad), undefined, `${String(bad)} should be refused`);
+		}
+	});
+
+	test('effort is a closed set, and every level has a label', () => {
+		assert.deepStrictEqual([...EFFORT_LEVELS], ['low', 'medium', 'high', 'xhigh', 'max']);
+		assert.deepStrictEqual(Object.keys(EFFORT_LABEL), [...EFFORT_LEVELS]);
+		for (const bad of [undefined, null, '', 'High', 'huge', 'low ', 3]) {
+			assert.ok(!isEffortLevel(bad), String(bad));
+		}
+	});
+
+	test('a model is offered the levels it takes, and an unknown one all of them', () => {
+		assert.deepStrictEqual(effortLevels('claude-haiku-4-5'), []);
+		assert.deepStrictEqual(effortLevels('claude-sonnet-4-6'), ['low', 'medium', 'high', 'max']);
+		// `haiku` follows each release, and the current Haiku takes effort.
+		for (const model of [undefined, 'opus', 'haiku', 'claude-opus-5', 'my-future-model']) {
+			assert.deepStrictEqual(effortLevels(model), EFFORT_LEVELS, String(model));
 		}
 	});
 

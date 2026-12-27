@@ -3,6 +3,7 @@
 
 import * as os from 'os';
 import * as vscode from 'vscode';
+import type { AuditTree } from '../audit/auditTree';
 import type { WritableTicketStore } from '../data/ticketStore';
 import { outputProgress } from '../host/outputProgress';
 import { pollWhileVisible } from '../host/pollWhileVisible';
@@ -38,9 +39,15 @@ export interface ScanModuleDeps {
 	resolveDirectory: (ticketId: string) => Promise<string | undefined>;
 	/** The project's merged test coverage, for a scan of the workspace itself. */
 	coverage: ScanCoverageAccess;
+	/** The rows of security reviews and audits, shown under the server's. Read at call time. */
+	audit: () => AuditTree;
 }
 
 export interface ScanModule extends FeatureModule {
+	/** The "BFAST Code Quality" channel, for the section's other tool. */
+	output: vscode.OutputChannel;
+	/** Repaints the section. */
+	refresh(): void;
 	/**
 	 * Starts a scan in its tab and answers at once — what a caller with no
 	 * window of its own (the MCP server) needs. Throws, in words, when there is
@@ -69,7 +76,11 @@ export function activateScan(core: CoreServices, deps: ScanModuleDeps): ScanModu
 		provider,
 		onProgress: outputProgress(output)
 	});
-	const tree = new ScanTreeProvider({ servers, toolLabel: () => provider.label });
+	const tree = new ScanTreeProvider({
+		servers,
+		toolLabel: () => provider.label,
+		audit: deps.audit
+	});
 	const view = vscode.window.createTreeView('bfast.scan', { treeDataProvider: tree });
 
 	// Everything the Code Quality section and the results tab need.
@@ -88,6 +99,8 @@ export function activateScan(core: CoreServices, deps: ScanModuleDeps): ScanModu
 	};
 
 	return {
+		output,
+		refresh: services.refresh,
 		async start(ticketId) {
 			const availability = await provider.availability();
 			if (!availability.ok) {

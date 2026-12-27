@@ -121,6 +121,8 @@ docker compose -p <master project> --file … up -d --wait <e2e.compose…>
 - **Stop** reaches it from the first moment: the cancel is handed over before anything is awaited,
   so a press that lands while the master is looked up, or while a Start ahead holds the queue, is
   not lost.
+- The networks keep clear of whoever is connected to the machine, as with Start:
+  [Which addresses the networks get](../environments/docker-compose.md#which-addresses-the-networks-get).
 - `--wait` makes "up" mean healthy where the compose file has health checks; the idle
   watchdog still guards the wait.
 - The services are **left running** afterwards: the next run reuses them, and Stop on the

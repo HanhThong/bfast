@@ -60,7 +60,7 @@ suite('BFAST board', () => {
 			'bfast.clearFilter',
 			'bfast.refreshTickets',
 			'bfast.setAiApiKey',
-			'bfast.setAiOauthToken',
+			'bfast.setVmApiKey',
 			'bfast.clearAiCredentials',
 			'bfast.openAgents',
 			'bfast.newAgent',
@@ -88,6 +88,9 @@ suite('BFAST board', () => {
 			'bfast.runScan',
 			'bfast.scanWorkspace',
 			'bfast.openScanResults',
+			'bfast.runSecurityReview',
+			'bfast.reviewWorkspaceChanges',
+			'bfast.openSecurityReview',
 			'bfast.deployScanServer',
 			'bfast.startScanServer',
 			'bfast.stopScanServer',
@@ -105,14 +108,16 @@ suite('BFAST board', () => {
 		}
 	});
 
-	test('the scan tab has an icon on disk', async () => {
+	test('the scan and review tabs have an icon on disk', async () => {
 		const extension = vscode.extensions.all.find((candidate) => candidate.id.endsWith('.bfast'));
 		assert.ok(extension);
 
 		// A tab icon is a file, not a themed glyph — `WebviewPanel.iconPath` needs
 		// a `Uri` — so shipping the panel without it would leave the tab blank
 		// with nothing to say so. The same reason the ticket icons have a test.
-		await vscode.workspace.fs.stat(vscode.Uri.joinPath(extension.extensionUri, 'media', 'scan.svg'));
+		for (const icon of ['scan.svg', 'shield.svg']) {
+			await vscode.workspace.fs.stat(vscode.Uri.joinPath(extension.extensionUri, 'media', icon));
+		}
 	});
 
 	test('the SonarQube compose template ships with the extension', async () => {

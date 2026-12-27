@@ -52,8 +52,8 @@ Shortcuts**.
 | **Edit an agent** | Palette | Opens a role file |
 | **Add missing built-in roles and skills** | Palette | Lists the shipped roles and skills `.bfast/agents/` lacks and copies the ones you keep ticked. Overwrites nothing |
 | **Set AI API key** | Palette | Stores an Anthropic API key in secret storage |
-| **Set AI OAuth token** | Palette | Stores a Claude Code OAuth token |
-| **Clear AI credentials** | Palette | Removes both |
+| **Set API Key for Isolated VM** | Palette, the setup screen of an audit | Stores an Anthropic API key that only [security audits in an Isolated VM](../guides/security-audit.mdx#isolated-vm) use |
+| **Clear AI credentials** | Palette | Removes both keys |
 
 ## Environments
 
@@ -68,11 +68,12 @@ Shortcuts**.
 | **Reveal Environment in File Explorer** | Right-click an environment | Opens the worktree folder |
 | **Forward Ports** | Right-click an environment | Forwards all its ports |
 | **Run Scan** | Right-click an environment | [Scans the worktree](../guides/code-quality.mdx) |
+| **Run Security Review** | Right-click an environment | Opens a [security review](../guides/security-review.mdx) of its branch |
 | **Delete Environment…** | Right-click an environment | Removes stack, volumes and worktree |
 | **Open Port in VS Code** | Port row | Opens the port in Simple Browser |
 | **Open Port in Browser** | Right-click a port | Opens it in the system browser |
 | **Forward Port** | Right-click a port | Forwards that one port |
-| **Open Container Log** | Container row | Follows the container's log |
+| **Open Container Log** | Container row, of a security audit's copy too | Follows the container's log |
 | **Restart Container** | Right-click a container, or its ↻ button | Restarts that container in place (`docker restart`); an open log tab follows it back up |
 
 ## Code Quality
@@ -93,6 +94,14 @@ Shortcuts**.
 | **Copy Scan Credential…** | Credentials row, palette | Copies a token or the password |
 | **Clear scan credentials** | Right-click credentials | Removes stored credentials |
 | **Open Scan Results** | A recent run | Reopens that run's results |
+| **Review Workspace Changes** | The **Reviews** row; in the palette, **Run Security Review of Workspace Changes** | Opens a [security review](../guides/security-review.mdx) of the workspace |
+| **Open Security Review** | A row under **Reviews** | Opens that ticket's last review |
+| **Security Audit…** | The **Audits** row, palette | Sets up a [security audit](../guides/security-audit.mdx), or opens the one that is going |
+| **Open Security Audit** | A row under **Audits**, or its copy's row in Environments | Opens that audit |
+| **Reproduce Findings** | Right-click an audit with confirmed findings | Runs their attacks again on the code as it is now, or on the last commit of the branch it was |
+| **Remove Sandbox** | Right-click an audit whose sealed copy is left over, or that copy in Environments | Removes the copy |
+| **Remove the Isolated VM Disk…** | Palette | Frees the 3 GB that audits in an [Isolated VM](../guides/security-audit.mdx#isolated-vm) start from. The next one makes it again. |
+| **Delete Audit…** | Right-click an audit under **Audits** | Deletes the audit with its findings, report and attacks, after asking. End one that is still going first. |
 
 ## Output channels
 
@@ -103,4 +112,4 @@ When something fails, the error message offers **Show Log**. You can also open t
 |---|---|
 | **BFAST Environments** | git and Docker commands and their output |
 | **BFAST Tests** | Every test command and service suite, and its output |
-| **BFAST Code Quality** | Server deployment, provisioning and scanner output |
+| **BFAST Code Quality** | Server deployment, provisioning and scanner output, the steps of a security review, and what Docker does for an audit. Never a finding. |

@@ -37,7 +37,7 @@ You can also edit the file by hand; click **Refresh Tickets** afterwards to appl
 | **Design** | Design styles and the roles that draw them (stored as skill files, not in `bfast.json`) |
 | **Environments** | Ports, compose files, worktrees folder |
 | **Tests** | Test command, evidence, limits |
-| **Scan** | SonarQube mode, project, scanner |
+| **Scan** | SonarQube mode, project, scanner; security reviews and audits |
 | **Implement** | Coding agent, prompt templates |
 | **MCP server** | On/off, port, reach, functions, live status, Connect a tool |
 
@@ -45,7 +45,7 @@ You can also edit the file by hand; click **Refresh Tickets** afterwards to appl
 open with *Settings saved.* under the form. **Cancel** closes it. Switching tabs never discards
 what you typed on another tab.
 
-The BFAST version you are running — *BFAST v0.2.0* — is shown on the left of **Cancel** and
+The BFAST version you are running — *BFAST v0.4.0* — is shown on the left of **Cancel** and
 **Save**. Quote it when you report a problem.
 
 ![The settings form after saving: "Settings saved." under the General tab](/img/screens/start-settings-saved.png)
@@ -81,13 +81,14 @@ alone. Commit `bfast.json` and the new skill files together. See
 |---|---|---|---|
 | `provider` | `claude-cli` \| `claude-agent-sdk` | `claude-cli` | How the assistant is run |
 | `model` | string | provider's default | An alias (`opus`, `sonnet`, `haiku`, `best`, …) or a model id. One token, no spaces. |
+| `effort` | `low` \| `medium` \| `high` \| `xhigh` \| `max` | Claude Code's default | How hard the model thinks before it answers. Ignored for a model that has no levels. |
 | `language` | ISO 639-1 code | — | Language descriptions are written in, e.g. `vi`, `ja` |
 | `maxTurns` | number | `12` | Steps a run may take. 1–50. |
 | `idleTimeout` | number | `180` | Seconds of silence before a run is stopped. 30–1800. |
 | `concurrency` | number | `3` | Agents at once in a generate batch, window-wide. 1–8. |
 | `executablePath` | string | — | Path to the `claude` executable |
 
-Credentials are not settings. Use **BFAST: Set AI API key** or **BFAST: Set AI OAuth token**.
+Credentials are not settings. Use **BFAST: Set AI API key**, and **BFAST: Set API Key for Isolated VM** for audits there.
 
 The tab also lists every **agent** in `.bfast/agents/` with its skills — **Edit role**, **Edit**
 per skill, **New skill…** and **New agent…** — which are files, not `bfast.json` keys. See
@@ -172,6 +173,35 @@ See [Run tests](../guides/run-tests.mdx).
 
 Tokens are not settings. Use **BFAST: Set SonarQube Token**. See
 [Code quality](../guides/code-quality.mdx).
+
+## `audit`
+
+One key, `cloudflare`, with the settings of a [security review](../guides/security-review.mdx) and a
+[security audit](../guides/security-audit.mdx), which are both experimental. In the form they are a section of the
+**Scan** tab.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `failOn` | `critical` \| `high` \| `medium` \| `low` \| `never` | `high` | The lowest severity that needs attention |
+| `minConfidence` | `high` \| `medium` \| `low` | `medium` | The lowest confidence that does |
+| `secondCheck` | boolean | `false` | A second agent re-reads what needs attention. Ignored unless `failOn` is `medium` or `low`. |
+| `baseRef` | string | — | The branch to compare with when the environment does not say |
+| `model` | string | `ai.model` | The model for reviews |
+| `effort` | `low` \| `medium` \| `high` \| `xhigh` \| `max` | `ai.effort` | How hard it thinks. Not in the form. |
+| `maxDiffBytes` | number | `160000` | How much of a change is read, 20000–1000000. Not in the form. |
+| `profile` | `quick` \| `standard` \| `deep` | `quick` | Audits: the depth the setup screen starts on |
+| `maxAgents` | number | `40` | Audits: the most agents one may start, 7–300 |
+| `mode` | `local-docker` \| `isolated-vm` | `local-docker` | Audits: [where they run](../guides/security-audit.mdx#choose-where-it-runs) |
+| `vmCpus` | number | `4` | Audits in an Isolated VM: its processors, 1–64 |
+| `vmMemory` | number | `8` | Audits in an Isolated VM: its memory in GB, 4–256, for your whole stack and the agents |
+| `sandbox` | `docker` \| `none` | `docker` | Audits in Local Docker: whether a sealed copy of the stack is attacked |
+| `sandboxEnvFile` | string | — | Audits: a file of made-up values, in the workspace, for a stack that needs a `.env` |
+
+```json
+"audit": {
+  "cloudflare": { "failOn": "medium", "secondCheck": true }
+}
+```
 
 ## `implement`
 

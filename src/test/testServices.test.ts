@@ -280,6 +280,7 @@ suite('Master stack for Run Tests', () => {
 			environments: access(master),
 			settings: () => ({ composeOverrides: ['e2e.yml'] }),
 			runner: fake.runner,
+			addresses: async () => undefined,
 			idleTimeoutMs: () => 5000
 		});
 		await stack.composeUp(['orders'], { onOutput: () => {}, onCancel: () => {} });
@@ -329,6 +330,7 @@ suite('Master stack for Run Tests', () => {
 			environments: access(master, new Promise((resolve) => (open = resolve))),
 			settings: () => undefined,
 			runner: fake.runner,
+			addresses: async () => undefined,
 			idleTimeoutMs: () => 1000
 		});
 		let stop: (() => void) | undefined;
@@ -350,6 +352,7 @@ suite('Master stack for Run Tests', () => {
 			environments: access(master),
 			settings: () => undefined,
 			runner: fake.runner,
+			addresses: async () => undefined,
 			idleTimeoutMs: () => 1000
 		});
 		let stop: (() => void) | undefined;

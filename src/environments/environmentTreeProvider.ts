@@ -1,5 +1,6 @@
 // The sidebar's second section: one row per environment, a child row per
-// allocated port, and below those a row per container of its stack.
+// allocated port, and below those a row per container of its stack. After them
+// the sealed copies security audits attack, which are no environments.
 //
 // Modeled on `TicketTreeProvider`: `setConfigured` empties the tree so the
 // `viewsWelcome` entries can render, and no `TreeItem.id` is set — as the
@@ -21,16 +22,25 @@ import {
 	EnvironmentError,
 	containerDisplayName,
 	type EnvironmentContainer,
+	type EnvironmentDescriptor,
 	type EnvironmentHandle,
 	type EnvironmentStatus
 } from './environmentProvider';
 import type { EnvironmentStore } from './environmentStore';
+import { auditCopyDescriptor, auditCopyName, type AuditCopy } from './auditCopy';
 import { errorMessage } from '../platform/errors';
 
 export type EnvironmentTreeNode =
 	| { kind: 'environment'; environment: EnvironmentHandle; title?: string }
 	| { kind: 'port'; name: string; port: number; main: boolean }
-	| { kind: 'container'; environment: EnvironmentHandle; container: EnvironmentContainer }
+	| {
+			kind: 'container';
+			environment: EnvironmentDescriptor;
+			container: EnvironmentContainer;
+			/** In a sealed copy: its log can be read, and nothing else done to it. */
+			sealed?: true;
+	  }
+	| ({ kind: 'auditCopy' } & AuditCopy)
 	/** Why there is no container row to show — see `containerNodes`. */
 	| { kind: 'note'; text: string; warning: boolean };
 
@@ -50,6 +60,8 @@ export interface EnvironmentTreeDeps {
 	environments: EnvironmentStore;
 	/** Resolves ticket titles; an environment whose ticket vanished still renders. */
 	tickets: TicketStore;
+	/** The sealed copies that are up. Answers none when it cannot tell. */
+	auditCopies?: () => Promise<AuditCopy[]>;
 }
 
 export class EnvironmentTreeProvider implements vscode.TreeDataProvider<EnvironmentTreeNode> {
@@ -61,13 +73,13 @@ export class EnvironmentTreeProvider implements vscode.TreeDataProvider<Environm
 
 	/**
 	 * What the rows were last read as: the environments, and the children of
-	 * each environment that was expanded. Served as it is until a `refresh()`
+	 * each row that was expanded. Served as it is until a `refresh()`
 	 * drops it or a `poll()` finds something different.
 	 */
 	private snapshot: Snapshot | undefined;
 	/** Moves on every `refresh()`, so a read that started before it never lands after it. */
 	private generation = 0;
-	/** The environments whose rows are open — the only ones a poll lists containers for. */
+	/** The rows that are open, by `keyOf` — the only ones a poll lists containers for. */
 	private readonly expanded = new Set<string>();
 	/** One poll at a time: a tick that lands while the last read is still running is dropped. */
 	private polling = false;
@@ -76,21 +88,22 @@ export class EnvironmentTreeProvider implements vscode.TreeDataProvider<Environm
 
 	async getChildren(node?: EnvironmentTreeNode): Promise<EnvironmentTreeNode[]> {
 		if (node) {
-			if (node.kind !== 'environment') {
+			const key = keyOf(node);
+			if (key === undefined) {
 				return [];
 			}
-			// VS Code only asks for an environment's children when its row is
-			// open — including a row it re-opened on its own after a refresh,
-			// which fires no expand event.
-			this.expanded.add(node.environment.id);
-			const shown = this.snapshot?.children.get(node.environment.id);
+			// VS Code only asks for a row's children when it is open — including a
+			// row it re-opened on its own after a refresh, which fires no expand
+			// event.
+			this.expanded.add(key);
+			const shown = this.snapshot?.children.get(key);
 			if (shown) {
 				return shown;
 			}
 			const generation = this.generation;
-			const children = await this.readChildren(node.environment);
+			const children = await this.readChildren(node);
 			if (generation === this.generation) {
-				this.snapshot?.children.set(node.environment.id, children);
+				this.snapshot?.children.set(key, children);
 			}
 			return children;
 		}
@@ -110,12 +123,16 @@ export class EnvironmentTreeProvider implements vscode.TreeDataProvider<Environm
 	}
 
 	/** The view's collapse event: a closed row stops costing a container listing per poll. */
-	setExpanded(environmentId: string, expanded: boolean): void {
+	setExpanded(node: EnvironmentTreeNode, expanded: boolean): void {
+		const key = keyOf(node);
+		if (key === undefined) {
+			return;
+		}
 		if (expanded) {
-			this.expanded.add(environmentId);
+			this.expanded.add(key);
 		} else {
-			this.expanded.delete(environmentId);
-			this.snapshot?.children.delete(environmentId);
+			this.expanded.delete(key);
+			this.snapshot?.children.delete(key);
 		}
 	}
 
@@ -134,8 +151,9 @@ export class EnvironmentTreeProvider implements vscode.TreeDataProvider<Environm
 			const roots = await this.readRoots();
 			const children = new Map<string, EnvironmentTreeNode[]>();
 			for (const root of roots) {
-				if (root.kind === 'environment' && this.expanded.has(root.environment.id)) {
-					children.set(root.environment.id, await this.readChildren(root.environment));
+				const key = keyOf(root);
+				if (key !== undefined && this.expanded.has(key)) {
+					children.set(key, await this.readChildren(root));
 				}
 			}
 			const next: Snapshot = { roots, children };
@@ -155,28 +173,53 @@ export class EnvironmentTreeProvider implements vscode.TreeDataProvider<Environm
 		}
 	}
 
-	private async readChildren(environment: EnvironmentHandle): Promise<EnvironmentTreeNode[]> {
+	private async readChildren(node: EnvironmentTreeNode): Promise<EnvironmentTreeNode[]> {
 		// A level at a time, the ticket tree's doctrine: the container listing
-		// costs a backend call, and only an **expanded** environment pays it.
-		return [
-			...portNodes(environment),
-			...(await containerNodes(this.deps.environments, environment))
-		];
+		// costs a backend call, and only an **expanded** row pays it.
+		if (node.kind === 'auditCopy') {
+			if (node.vm) {
+				// Asking the Docker in there would open a way in for every tick of the timer.
+				return [{ kind: 'note', text: 'In a virtual machine. Open the audit to watch it', warning: false }];
+			}
+			const rows = await containerNodes(
+				this.deps.environments,
+				auditCopyDescriptor(node),
+				'No containers yet'
+			);
+			return rows.map((row) => (row.kind === 'container' ? { ...row, sealed: true as const } : row));
+		}
+		return node.kind === 'environment'
+			? [
+					...portNodes(node.environment),
+					...(await containerNodes(
+						this.deps.environments,
+						node.environment,
+						'No containers — the environment is not running'
+					))
+				]
+			: [];
 	}
 
 	private async readRoots(): Promise<EnvironmentTreeNode[]> {
-		const environments = await this.deps.environments.list();
+		const [environments, copies] = await Promise.all([
+			this.deps.environments.list(),
+			// Another feature's rows, which must not take this section down.
+			this.deps.auditCopies?.().catch(() => []) ?? []
+		]);
 		const titles = await this.ticketTitles(
 			environments.flatMap((environment) => (environment.ticketId ? [environment.ticketId] : []))
 		);
 
-		return environments.map((environment) => ({
-			kind: 'environment' as const,
-			environment,
-			// The master environment has no ticket, so no title to look up — and
-			// no "ticket not found" to warn about.
-			title: environment.ticketId === undefined ? undefined : titles.get(environment.ticketId)
-		}));
+		return [
+			...environments.map((environment) => ({
+				kind: 'environment' as const,
+				environment,
+				// The master environment has no ticket, so no title to look up — and
+				// no "ticket not found" to warn about.
+				title: environment.ticketId === undefined ? undefined : titles.get(environment.ticketId)
+			})),
+			...copies.map((copy) => ({ kind: 'auditCopy' as const, ...copy }))
+		];
 	}
 
 	getTreeItem(node: EnvironmentTreeNode): vscode.TreeItem {
@@ -187,6 +230,8 @@ export class EnvironmentTreeProvider implements vscode.TreeDataProvider<Environm
 				return portItem(node);
 			case 'container':
 				return containerItem(node);
+			case 'auditCopy':
+				return auditCopyItem(node);
 			case 'note':
 				return noteItem(node);
 		}
@@ -237,6 +282,15 @@ export class EnvironmentTreeProvider implements vscode.TreeDataProvider<Environm
 		);
 		return titles;
 	}
+}
+
+/** Which row it is, for the ones that open; an environment's id can be no copy's project. */
+function keyOf(node: EnvironmentTreeNode): string | undefined {
+	return node.kind === 'environment'
+		? node.environment.id
+		: node.kind === 'auditCopy'
+			? node.projectName
+			: undefined;
 }
 
 interface Snapshot {
@@ -313,6 +367,42 @@ function environmentItem(node: {
 	return item;
 }
 
+/**
+ * The copy a security audit attacks. A click opens the audit, which is where it
+ * is stopped: nothing here starts, stops or deletes it.
+ */
+function auditCopyItem(copy: Extract<EnvironmentTreeNode, { kind: 'auditCopy' }>): vscode.TreeItem {
+	const item = new vscode.TreeItem(auditCopyName(copy), vscode.TreeItemCollapsibleState.Collapsed);
+	item.description = copy.about;
+	item.contextValue = `auditCopy:${copy.state}`;
+	item.iconPath =
+		copy.state === 'preparing'
+			? new vscode.ThemeIcon('sync~spin')
+			: copy.state === 'running'
+				? new vscode.ThemeIcon('shield', new vscode.ThemeColor('charts.green'))
+				: new vscode.ThemeIcon('warning', new vscode.ThemeColor('charts.yellow'));
+	item.tooltip = new vscode.MarkdownString(
+		[
+			'**The copy a security audit attacks**',
+			'',
+			copy.state === 'left'
+				? 'Its audit is over, and the copy could not be removed. Right-click it to remove it.'
+				: 'Cut off from the Internet and from this machine, so no port opens. ' +
+					'BFAST removes it when the audit ends.',
+			'',
+			...(copy.vm ? ['- In an Isolated VM, with the agents'] : []),
+			...(copy.branch ? [`- Branch: \`${copy.branch}\``] : []),
+			`- Project: \`${copy.projectName}\``
+		].join('\n')
+	);
+	item.command = {
+		command: 'bfast.openSecurityAudit',
+		title: 'Open Security Audit',
+		arguments: [copy]
+	};
+	return item;
+}
+
 function portNodes(environment: EnvironmentHandle): EnvironmentTreeNode[] {
 	const main = environment.mainPort;
 	const entries = Object.entries(environment.ports).map(([name, port]) => ({
@@ -357,7 +447,8 @@ function portItem(node: { name: string; port: number; main: boolean }): vscode.T
  */
 async function containerNodes(
 	store: EnvironmentStore,
-	environment: EnvironmentHandle
+	environment: EnvironmentDescriptor,
+	none: string
 ): Promise<EnvironmentTreeNode[]> {
 	let containers: EnvironmentContainer[];
 	try {
@@ -382,14 +473,15 @@ async function containerNodes(
 
 	return containers.length > 0
 		? containers.map((container) => ({ kind: 'container', environment, container }))
-		: [{ kind: 'note', text: 'No containers — the environment is not running', warning: false }];
+		: [{ kind: 'note', text: none, warning: false }];
 }
 
 function containerItem(node: {
-	environment: EnvironmentHandle;
+	environment: EnvironmentDescriptor;
 	container: EnvironmentContainer;
+	sealed?: true;
 }): vscode.TreeItem {
-	const { environment, container } = node;
+	const { environment, container, sealed } = node;
 	const item = new vscode.TreeItem(container.service, vscode.TreeItemCollapsibleState.None);
 
 	// The backend's own sentence — 'Up 3 minutes (healthy)', 'Exited (1) 12
@@ -397,8 +489,8 @@ function containerItem(node: {
 	// than the way BFAST would paraphrase it.
 	item.description = container.status;
 	item.iconPath = containerIcon(container);
-	item.contextValue = 'environmentContainer';
-	item.tooltip = containerTooltip(environment, container);
+	item.contextValue = sealed ? 'auditContainer' : 'environmentContainer';
+	item.tooltip = containerTooltip(environment, container, sealed === true);
 	// A log tab is cheap and closable, so the row answers the click — the port
 	// row's rule, and the opposite of the environment row's.
 	item.command = {
@@ -433,8 +525,9 @@ function containerIcon(container: EnvironmentContainer): vscode.ThemeIcon {
 }
 
 function containerTooltip(
-	environment: EnvironmentHandle,
-	container: EnvironmentContainer
+	environment: EnvironmentDescriptor,
+	container: EnvironmentContainer,
+	sealed: boolean
 ): vscode.MarkdownString {
 	return new vscode.MarkdownString(
 		[
@@ -445,7 +538,7 @@ function containerTooltip(
 			...(container.exitCode === undefined ? [] : [`- Exit code: ${container.exitCode}`]),
 			`- Container: \`${container.name}\``,
 			'',
-			'Click to open its log; right-click to restart it.'
+			sealed ? 'Click to open its log.' : 'Click to open its log; right-click to restart it.'
 		].join('\n')
 	);
 }

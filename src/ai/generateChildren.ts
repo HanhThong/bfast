@@ -22,6 +22,7 @@ import {
 import { parseTitleList, provenance, sanitizeAiDescription } from './aiResult';
 import { buildPrompt, languageBlock } from './promptTemplate';
 import type { TicketType } from '../data/types';
+import type { EffortLevel } from '../settings/models';
 
 /** What the caller passes in to follow one run and to be able to stop it. */
 export interface RunHooks {
@@ -43,6 +44,7 @@ interface RunSettings {
 	instruction: string;
 	workingDirectory?: string;
 	model?: string;
+	effort?: EffortLevel;
 	maxTurns?: number;
 	/** English name, from `aiLanguageName`. */
 	language?: string;
@@ -134,6 +136,7 @@ export async function planChildren(
 			ticket: request.parent,
 			workingDirectory: request.workingDirectory,
 			model: request.model,
+			effort: request.effort,
 			maxTurns: request.maxTurns,
 			idleTimeoutMs: request.idleTimeoutMs,
 			resumeSessionId: request.resume?.sessionId
@@ -300,6 +303,7 @@ export async function writeChild(
 			ticket: proposed,
 			workingDirectory: request.workingDirectory,
 			model: request.model,
+			effort: request.effort,
 			maxTurns: request.maxTurns,
 			idleTimeoutMs: request.idleTimeoutMs
 		},
@@ -325,7 +329,7 @@ async function runOnce(
 	hooks?: RunHooks
 ): Promise<{ text: string; meta?: AiResultMeta }> {
 	const run = ai.run(request, (progress) => {
-		const line = describe(progress);
+		const line = describeProgress(progress);
 		if (line) {
 			hooks?.report?.(line);
 		}
@@ -343,7 +347,7 @@ async function runOnce(
  * before there is any text — so it is what a silent run shows. Same mapping the
  * board uses, in a form a single-line notification can hold.
  */
-function describe(progress: AiProgress): string | undefined {
+export function describeProgress(progress: AiProgress): string | undefined {
 	switch (progress.kind) {
 		case 'started':
 			return progress.model ? `Started — ${progress.model}` : 'Started';

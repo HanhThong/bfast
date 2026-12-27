@@ -28,7 +28,7 @@ import {
 	validateSettings
 } from './bfastSettings';
 import { SettingsService } from './settingsService';
-import { HostToSettings, SettingsToHost } from '../shared/protocol';
+import type { HostToSettings, SettingsPlace, SettingsToHost } from '../shared/protocol';
 import { renderWebviewHtml } from '../host/webviewHtml';
 import { SETTINGS_VERSION } from './settingsVersion';
 import { errorMessage } from '../platform/errors';
@@ -73,6 +73,8 @@ export class SettingsPanel {
 	private static currentPanel: SettingsPanel | undefined;
 
 	private readonly disposables: vscode.Disposable[] = [];
+	private ready = false;
+	private pendingPlace: SettingsPlace | undefined;
 
 	public static createOrShow(
 		extensionUri: vscode.Uri,
@@ -174,6 +176,21 @@ export class SettingsPanel {
 		this.panel.onDidDispose(() => this.dispose(), undefined, this.disposables);
 	}
 
+	/** Brings one place of the form into view, once the form is there to be told. */
+	public showPlace(place: SettingsPlace): void {
+		this.pendingPlace = place;
+		if (this.ready) {
+			this.sendPlace();
+		}
+	}
+
+	private sendPlace(): void {
+		if (this.pendingPlace) {
+			this.post({ type: 'showSettings', place: this.pendingPlace });
+			this.pendingPlace = undefined;
+		}
+	}
+
 	public dispose(): void {
 		if (SettingsPanel.currentPanel === this) {
 			SettingsPanel.currentPanel = undefined;
@@ -190,6 +207,8 @@ export class SettingsPanel {
 		switch (message.type) {
 			case 'settingsReady':
 				await this.sendSettings();
+				this.ready = true;
+				this.sendPlace();
 				break;
 			case 'pickWorktreesFolder':
 				await this.pickWorktreesFolder();

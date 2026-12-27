@@ -4,7 +4,12 @@
 import * as vscode from 'vscode';
 import { AGENTS_FOLDER, type MissingBuiltIn } from '../ai/agent';
 import { AgentStore } from '../ai/agentStore';
-import { AI_API_KEY_SECRET, AI_OAUTH_TOKEN_SECRET, bfastAiContext } from '../ai/aiContext';
+import {
+	AI_API_KEY_SECRET,
+	bfastAiContext,
+	RETIRED_TOKEN_SECRET,
+	VM_API_KEY_SECRET
+} from '../ai/aiContext';
 import type { AiProvider } from '../ai/aiProvider';
 import { configuredAiProvider } from '../ai/providerRegistry';
 import { upgradeWorkspace } from '../ai/workspaceUpgrade';
@@ -219,6 +224,20 @@ export function activateAi(core: CoreServices, deps: AiModuleDeps): AiModule {
 		});
 	};
 
+	/** Takes away the token of a Claude plan that an earlier version kept, and says so once. */
+	async function dropRetiredToken(): Promise<void> {
+		if ((await extension.secrets.get(RETIRED_TOKEN_SECRET)) === undefined) {
+			return;
+		}
+		await extension.secrets.delete(RETIRED_TOKEN_SECRET);
+		await deps.onAvailabilityChanged();
+		void vscode.window.showInformationMessage(
+			'BFAST deleted the Claude sign-in token it had stored: Anthropic does not let other tools keep one. ' +
+				'The Claude CLI goes on with its own sign-in. For anything else, run “BFAST: Set AI API key”.'
+		);
+	}
+	void dropRetiredToken().catch(() => undefined);
+
 	return {
 		provider,
 		agents,
@@ -243,17 +262,17 @@ export function activateAi(core: CoreServices, deps: AiModuleDeps): AiModule {
 				)
 			),
 
-			vscode.commands.registerCommand('bfast.setAiOauthToken', () =>
+			vscode.commands.registerCommand('bfast.setVmApiKey', () =>
 				storeSecret(
-					AI_OAUTH_TOKEN_SECRET,
-					'Claude Code OAuth token',
-					'From `claude setup-token` — stored in the OS keychain, never in bfast.json'
+					VM_API_KEY_SECRET,
+					'Anthropic API key for Isolated VM audits',
+					'sk-ant-…  — used for these audits only, stored in the OS keychain'
 				)
 			),
 
 			vscode.commands.registerCommand('bfast.clearAiCredentials', async () => {
 				await extension.secrets.delete(AI_API_KEY_SECRET);
-				await extension.secrets.delete(AI_OAUTH_TOKEN_SECRET);
+				await extension.secrets.delete(VM_API_KEY_SECRET);
 				await deps.onAvailabilityChanged();
 				void vscode.window.showInformationMessage('BFAST cleared its stored AI credentials.');
 			}),

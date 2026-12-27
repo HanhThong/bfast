@@ -55,8 +55,8 @@ export type ImplementErrorCode =
   | 'provider-error';  // activation failed, or the handoff rejected
 
 export interface ImplementRequest {
-  /** Which ticket this is about — for a terminal's name. */
-  ticketId: string;
+  /** What this is about, for a terminal's name: a ticket id, or an audit. */
+  label: string;
   /** Where the rendered prompt already is: `.bfast/implement/prompts/ST-1.2.md`. */
   handoffPath: string;
   /** `handoffSentence(handoffPath)` — the one string every agent hands over, verbatim. */

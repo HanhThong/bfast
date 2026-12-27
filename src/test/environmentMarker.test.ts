@@ -45,6 +45,14 @@ suite('BFAST environment marker', () => {
 		assert.ok(!text.includes('"scope"'));
 	});
 
+	test('the base branch survives, and a marker without one stays without one', () => {
+		const marker = { ...MARKER, baseRef: 'epic/EP-1' };
+		assert.deepStrictEqual(parseEnvironmentMarker(JSON.parse(serializeEnvironmentMarker(marker))), marker);
+		for (const baseRef of ['', '  ', 7, null]) {
+			assert.ok(!('baseRef' in (parseEnvironmentMarker({ ...MARKER, baseRef }) ?? {})), String(baseRef));
+		}
+	});
+
 	test('a master marker round-trips and needs no ticket id', () => {
 		assert.deepStrictEqual(
 			parseEnvironmentMarker(JSON.parse(serializeEnvironmentMarker(MASTER))),

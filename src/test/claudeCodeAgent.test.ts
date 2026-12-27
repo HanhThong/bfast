@@ -51,7 +51,7 @@ function makeDeps(script: Script = {}) {
 }
 
 const PATH = handoffPath('ST-1.2');
-const REQUEST: ImplementRequest = { ticketId: 'ST-1.2', handoffPath: PATH, message: handoffSentence(PATH) };
+const REQUEST: ImplementRequest = { label: 'ST-1.2', handoffPath: PATH, message: handoffSentence(PATH) };
 
 suite('Claude Code agent (the extension)', () => {
 	test('is the default agent and names its extension', () => {

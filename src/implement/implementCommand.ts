@@ -79,7 +79,7 @@ export async function implementTicket(
 	try {
 		const handoffPath = await services.writeHandoff(ticketId, built.prompt);
 		const message = handoffSentence(handoffPath);
-		await services.agent.open({ ticketId, handoffPath, message });
+		await services.agent.open({ label: ticketId, handoffPath, message });
 	} catch (error) {
 		await report(services.agent, asImplementError(error), built.prompt, ui);
 	}

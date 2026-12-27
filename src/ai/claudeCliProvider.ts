@@ -320,10 +320,18 @@ export function agentArguments(request: AiRequest): string[] {
 		// why a file, and why never a glob.
 		assertEditTools(request.edits.tools);
 		args.push('--tools', request.edits.tools.join(','), '--settings', request.edits.settingsFile);
+	} else if (request.tools) {
+		// What the run is offered at all, not only what it may use.
+		assertReadOnlyTools(request.tools);
+		args.push('--tools', request.tools.join(','));
 	}
 
 	if (request.model) {
 		args.push('--model', request.model);
+	}
+
+	if (request.effort) {
+		args.push('--effort', request.effort);
 	}
 
 	if (request.resumeSessionId) {
@@ -355,7 +363,16 @@ export function agentArguments(request: AiRequest): string[] {
  * the command line unremarked.
  */
 function assertEditTools(tools: readonly string[]): void {
-	const permitted = new Set<string>([...ALLOWED_TOOLS, 'Edit']);
+	assertTools(tools, [...ALLOWED_TOOLS, 'Edit']);
+}
+
+/** The same for `tools`: a read-only run names read-only tools, whoever asked. */
+export function assertReadOnlyTools(tools: readonly string[]): void {
+	assertTools(tools, ALLOWED_TOOLS);
+}
+
+function assertTools(tools: readonly string[], allowed: readonly string[]): void {
+	const permitted = new Set<string>(allowed);
 	for (const tool of tools) {
 		if (!permitted.has(tool)) {
 			throw new AiError('provider-error', `A run may not be given the ${tool} tool.`);

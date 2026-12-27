@@ -145,6 +145,26 @@ suite('BFAST environment store', () => {
 		assert.strictEqual((await store.list())[0]?.status, 'stopped');
 	});
 
+	/** The `baseRef` create writes, with `head` as the repo's `.git/HEAD`. */
+	async function recordedBase(head: string, options: FakeProcessOptions = {}): Promise<unknown> {
+		await reset();
+		await mkdir(path.join(REPO, '.git'), { recursive: true });
+		await writeFile(path.join(REPO, '.git', 'HEAD'), head);
+		const { store } = makeStore(undefined, options);
+		await store.create('ST-1');
+		return JSON.parse(
+			await readFile(path.join(ROOT, 'ST-1', ...MARKER_FILE.split('/')), 'utf8')
+		).baseRef;
+	}
+
+	test('the marker names the branch a new one was cut from, and nothing it cannot know', async () => {
+		assert.strictEqual(await recordedBase('ref: refs/heads/epic/EP-1\n'), 'epic/EP-1');
+		assert.strictEqual(await recordedBase(`${'a'.repeat(40)}\n`), undefined);
+		// The branch was already there: today's checkout says nothing about it.
+		const reused = { failAt: [1], stderr: "fatal: a branch named 'story/ST-1' already exists" };
+		assert.strictEqual(await recordedBase('ref: refs/heads/main\n', reused), undefined);
+	});
+
 	/** A Windows store whose phase lines are kept, for the long-path check. */
 	function windowsStore(gitOptions: FakeProcessOptions): {
 		store: EnvironmentStore;

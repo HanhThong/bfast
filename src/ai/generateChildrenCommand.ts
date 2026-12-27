@@ -48,6 +48,7 @@ import {
 	aiIdleTimeoutMs,
 	aiLanguageName,
 	aiMaxTurns,
+	aiEffort,
 	aiModel,
 	type AiSettings
 } from '../settings/aiSettings';
@@ -101,6 +102,8 @@ export interface GeneratePrompts {
 	 * comes back is a name the flow sanitises (`aiModel`), never trusts.
 	 */
 	pickModel?(): Promise<string | undefined>;
+	/** The effort this batch runs at, offered and checked the same way. */
+	pickEffort?(): Promise<string | undefined>;
 	/**
 	 * The review screen. `refine` means the list is asked for again in the same
 	 * conversation, and this is asked again once it is back; `followUps` are the
@@ -306,6 +309,7 @@ export async function generateChildren(
 	// on the same `shared` below, so a follow-up is never answered by a model the
 	// user did not choose.
 	const modelPick = await prompts.pickModel?.();
+	const effortPick = await prompts.pickEffort?.();
 
 	// A conversation an earlier batch left, offered only when it is this
 	// provider's: a session id is the CLI's or the SDK's own, and one handed to
@@ -324,11 +328,13 @@ export async function generateChildren(
 		}
 
 		const settings = deps.aiSettings?.();
+		const model = aiModel(settings, modelPick);
 		const shared = {
 			agent,
 			instruction,
 			workingDirectory: deps.aiWorkingDirectory?.(),
-			model: aiModel(settings, modelPick),
+			model,
+			effort: aiEffort(settings, effortPick, model),
 			maxTurns: aiMaxTurns(settings),
 			language: aiLanguageName(settings),
 			idleTimeoutMs: aiIdleTimeoutMs(settings)

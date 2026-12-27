@@ -7,8 +7,9 @@ import { useEffect, useRef } from 'react';
 import { resolveDesignSkill, resolveSkill, skillLabel, type AgentDefinition } from '../../ai/agent';
 import { BUILT_IN_STYLES } from '../../design/designDocument';
 import type { TicketType } from '../../data/types';
-import { modelLabel } from '../../settings/models';
+import { modelLabel, type EffortLevel } from '../../settings/models';
 import type { AiState } from '../app';
+import { defaultEffortLabel, EffortSelect } from './effortSelect';
 import { relativeTime } from './labels';
 import { ModelSelect } from './modelSelect';
 
@@ -26,6 +27,9 @@ interface AiPromptProps {
 	model?: string;
 	/** The workspace's `ai.model`, so "Default" can say what it is. */
 	defaultModel?: string;
+	/** This tab's effort pick, and the workspace's `ai.effort` behind it. */
+	effort?: EffortLevel;
+	defaultEffort?: EffortLevel;
 	/** What is being written, which is what decides the skill. */
 	ticketType: TicketType;
 	/** Set on a design tab: the style being written, which picks the skill. */
@@ -46,6 +50,7 @@ interface AiPromptProps {
 	continueSession: boolean;
 	onAgentChange: (slug: string) => void;
 	onModelChange: (model: string | undefined) => void;
+	onEffortChange: (effort: EffortLevel | undefined) => void;
 	onContinueSessionChange: (value: boolean) => void;
 	onInstructionChange: (value: string) => void;
 	onGenerate: () => void;
@@ -63,6 +68,8 @@ export function AiPrompt({
 	agent,
 	model,
 	defaultModel,
+	effort,
+	defaultEffort,
 	ticketType,
 	designStyle,
 	designPage,
@@ -70,6 +77,7 @@ export function AiPrompt({
 	continueSession,
 	onAgentChange,
 	onModelChange,
+	onEffortChange,
 	onContinueSessionChange,
 	onInstructionChange,
 	onGenerate,
@@ -198,6 +206,20 @@ export function AiPrompt({
 							defaultLabel={`Default — ${modelLabel(defaultModel)}`}
 							disabled={running}
 							onChange={onModelChange}
+						/>
+					</div>
+					<div className="ai-prompt-agent">
+						<label className="ai-prompt-label" htmlFor="aiEffort">
+							Effort
+						</label>
+						<EffortSelect
+							id="aiEffort"
+							className="ai-prompt-input ai-prompt-select"
+							value={effort}
+							defaultLabel={defaultEffortLabel(defaultEffort)}
+							model={model ?? defaultModel}
+							disabled={running}
+							onChange={onEffortChange}
 						/>
 					</div>
 

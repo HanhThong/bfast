@@ -1,0 +1,60 @@
+#cloud-config
+# What makes a Debian cloud image the disk every audit starts from. Runs once.
+# docs/audit/isolated-vm.md §The disk.
+hostname: bfast-audit
+users:
+  - name: bfast
+    uid: 1000
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys: ['@KEY@']
+ssh_pwauth: false
+disable_root: true
+write_files:
+  - path: /opt/bfast/agent.Dockerfile
+    encoding: b64
+    content: '@AGENT@'
+  # Node for the script, and Docker's command line for what the script does.
+  - path: /opt/bfast/door.Dockerfile
+    content: |
+      FROM docker:29-cli
+      RUN apk add --no-cache nodejs
+      ENTRYPOINT []
+  # Docker's own networks inside: far from the range QEMU gives the machine.
+  - path: /etc/docker/daemon.json
+    content: '{"default-address-pools":[{"base":"10.200.0.0/16","size":24}],"log-opts":{"max-size":"10m"}}'
+  - path: /opt/bfast/provision.sh
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      say() { echo "BFAST: $*" > /dev/ttyS0; }
+      trap 'say failed; systemctl poweroff' ERR
+      export DEBIAN_FRONTEND=noninteractive
+      say 'installing Docker'
+      # Debian's own Docker is older than the network option the sealed copy needs.
+      install -d /etc/apt/keyrings
+      curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+      echo 'deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian trixie stable' > /etc/apt/sources.list.d/docker.list
+      apt-get update -q
+      apt-get install -yq --no-install-recommends docker-ce docker-ce-cli containerd.io docker-buildx-plugin
+      usermod -aG docker bfast
+      say 'fetching the images'
+      docker pull -q node:26-alpine
+      docker pull -q docker:29-cli
+      docker build -q -t bfast-door - < /opt/bfast/door.Dockerfile
+      say 'installing Claude Code'
+      docker build -q -t bfast-agent - < /opt/bfast/agent.Dockerfile
+      docker run --rm bfast-agent cat /claude-version > /opt/bfast/claude-version
+      say "Claude Code $(cat /opt/bfast/claude-version)"
+      # Nothing here may start by itself later, or reach for the network.
+      systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2>/dev/null || true
+      touch /etc/cloud/cloud-init.disabled
+      docker builder prune -af > /dev/null
+      apt-get clean
+      rm -rf /var/lib/apt/lists/*
+      fstrim -av > /dev/null || true
+      say ready
+      systemctl poweroff
+runcmd:
+  - [/opt/bfast/provision.sh]

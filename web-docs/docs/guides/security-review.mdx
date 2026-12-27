@@ -1,0 +1,156 @@
+---
+title: Security review
+sidebar_label: Security review (experimental)
+---
+
+# Security review
+
+:::danger[Experimental]
+This feature is still being tested. Consider carefully before you use it.
+:::
+
+A security review reads the change on one environment's branch the way an attacker would, and lists
+the holes the change brings. The findings open in an editor tab, and the ticket's history gets one
+line with the counts.
+
+![The Security Review tab of a story: one finding needs attention, with its attacker, path, missing control, impact and fix](/img/screens/security-review.png)
+
+It sits in the **Code Quality** section beside [SonarQube](./code-quality.mdx) because it answers
+another question. A scan matches rules against your code. A review follows one change from the input
+someone controls to the operation it reaches, and says which check is missing on the way.
+
+It uses the open-source [security-audit-skill](https://github.com/cloudflare/security-audit-skill) by
+Cloudflare, Inc., shipped with BFAST and run by your own [AI assistant](./ai-assistant.mdx). There is nothing to
+install: the line under the title of every screen names the skill, and links to the version that review uses.
+Nothing is sent to Cloudflare, and BFAST is not affiliated with them. It has nothing to do with `cloudflared`, their tunnel client.
+
+## Review a story
+
+You need the AI assistant to work, and an [environment](./environments.mdx) for the story. The
+environment does not have to be running: a review reads the source and never runs it.
+
+1. Do some work on the environment's branch. You do not have to commit it.
+2. In **Environments**, right-click the environment → **Run Security Review**.
+3. Check the setup screen, then click **Review**. Nothing is spent before that click.
+4. Follow the **Activity** log. Every file the agent reads is listed there. **Stop** ends the review,
+   and so does closing the tab.
+5. Read the findings. Click a file name to open it at that line.
+
+![The setup screen: the feature is experimental, one file on story/ST-1.2, compared with main, and no threat model found](/img/screens/security-review-setup.png)
+
+The setup screen says what will be read:
+
+| Row | Means |
+|---|---|
+| **Change** | How many files, on which branch. Uncommitted and new files are included. Files git ignores are not, nor are tickets and other BFAST files that are not committed. |
+| **Compared with** | The branch the change is measured from, and how BFAST chose it |
+| **Too large** | Shown only when part of the change does not fit |
+| **Needs attention at** | The severity from which a finding needs attention |
+
+## Review the workspace
+
+For the workspace folder itself, hover **Reviews** in the **Code Quality** section and click ▷
+(**Review Workspace Changes**), or run **BFAST: Run Security Review of Workspace
+Changes** from the palette. The **Master** environment does the same. It compares with the setting
+**Compare with**, then with the remote's main branch, and otherwise with your last commit.
+
+A workspace review belongs to no ticket, so no history entry is written.
+
+## Read the result
+
+Each finding says how severe it is and how sure the reviewer was, then:
+
+| Field | Answers |
+|---|---|
+| **Attacker** | Who does this |
+| **Path** | How their input reaches the operation |
+| **Missing control** | What should have stopped it |
+| **Impact** | What they get |
+| **Fix** | The smallest change that closes it |
+
+Findings that need attention come first. The others are under **Other findings**, each with the reason
+it does not. A finding whose file or line does not exist is marked: the reviewer may have seen
+something and named the wrong place.
+
+| Result | Means | History entry |
+|---|---|---|
+| **1 finding needs attention** | At least one finding reaches your threshold | yes |
+| **No blocking findings**, **No findings** | Nothing reaches it | yes |
+| **Incomplete** | Part of the change did not fit and was not read | yes |
+| **Nothing to review** | Only documentation, tests, lockfiles or generated files changed | no |
+| **The review did not complete** | The answer could not be read. This is not a pass. | no |
+| **There is nothing to review here yet** | No environment, no git repository or no commit | no |
+| **A review script failed**, **The AI assistant failed**, **… went silent** | The reason is shown, with **Show Log** | no |
+
+**A review never changes a ticket's status** and never stops a commit or a merge.
+
+:::caution
+A finding is a claim from reading the code, so confirm it before you change anything. And *no
+findings* does not mean *safe*: one review finds part of what several would, and it looks at the
+change, not at the whole system. For that there is the [security audit](./security-audit.mdx).
+:::
+
+## Tell it who can attack you
+
+Without a threat model the reviewer guesses who the attacker is, and reports more that does not matter
+to you. Add a `THREAT-MODEL.md` at the root of the repository:
+
+```md title="THREAT-MODEL.md"
+# Threat model: Quick Quiz
+<!-- threat-model-format: 1 -->
+
+## Principals
+- P1 Anonymous visitor: anyone on the internet. Controls: every request field. Trusted for: nothing.
+- P2 Teacher: signed in. Controls: the quizzes they own. Trusted for: their own quizzes only.
+
+## Wanted
+- W1 A teacher reads or changes another teacher's quiz. Where: S1. Why: the product's one promise.
+
+## Not wanted
+- N1 A missing rate limit on sign-in. Reason: handled at the proxy. Source: docs/deploy.md.
+
+## Surfaces
+### S1 Quiz API
+- paths: `src/api/quizzes/**`
+- reached by: P1, P2
+- invariants:
+  - I1 Every handler checks the quiz's owner before reading it.
+```
+
+It is read from the branch you compare with, so it takes effect once it is merged there. A change
+cannot excuse itself. Leave out secrets and defects that are still open: the file is as public as the
+repository.
+
+## Where reviews are kept
+
+In `.bfast/security/` of the repository, the last 10 per ticket. The folder ignores itself in git,
+because a list of open holes should not be committed. For the same reason the ticket's history gets
+counts only, never a title or a file name:
+
+```md
+> Security review: **1 blocking finding** — 1 high, 2 medium. Reviewed `3f2c1ab` and uncommitted
+> changes against `main`. Details are kept on the machine that ran it. (…)
+```
+
+Reviews survive deleting the environment. The last one of each ticket is under **Security** →
+**Reviews** in the **Code Quality** section; click it to open it again.
+
+## Settings
+
+Open the BFAST settings → **Scan** → **Security reviews and audits**, or click the **Security** row in the sidebar.
+
+| Setting | Does |
+|---|---|
+| **Needs attention at** | The lowest severity that needs attention. Default: high. |
+| **Only when the reviewer is at least** | The lowest confidence that does. Default: fairly confident. |
+| **Ask a second agent to check what needs attention** | A second run re-reads those findings and can take some off the list. Only available from medium or low severity. |
+| **Compare with** | The branch to compare with when the environment does not say |
+| **Model** | The model for reviews, the same for the whole team |
+
+Two more fields are set in the file; see [`audit`](../reference/settings.mdx#audit).
+
+## What the agent can do
+
+It can read and search files in the environment, and nothing else: it cannot run commands, change files
+or use the network. The code it reads goes to the model provider your AI assistant uses, as with any
+other run; [what Anthropic may do with it](./ai-assistant.mdx#what-happens-to-what-you-send) depends on your plan. It can read an uncommitted `.env` in that folder; it is told never to repeat a secret.

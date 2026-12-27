@@ -20,7 +20,7 @@ The assistant runs through one of two providers.
 | Provider | Setting | Needs |
 |---|---|---|
 | Claude Code CLI (default) | `claude-cli` | The `claude` CLI installed and signed in. No extra dependency. |
-| Claude Agent SDK | `claude-agent-sdk` | An API key or OAuth token |
+| Claude Agent SDK | `claude-agent-sdk` | An Anthropic API key |
 
 For the default provider, check in a terminal that the CLI works:
 
@@ -31,15 +31,27 @@ claude --version
 If `claude` is installed somewhere VS Code cannot see, put its full path in **Settings → AI
 assistant → Claude executable** (`ai.executablePath`).
 
-For the Agent SDK, or to use a specific key with the CLI, store a credential from the command
-palette:
+**To use your Claude plan** (Pro, Max, Ultra, Team or Enterprise), run `claude` in a terminal and sign in
+there. BFAST starts that same CLI and never sees the sign-in.
 
-- **BFAST: Set AI API key**
-- **BFAST: Set AI OAuth token**
-- **BFAST: Clear AI credentials**
+**To pay by use**, or for the Agent SDK, run **BFAST: Set AI API key** from the command palette. The CLI then
+uses that key too, instead of your plan. **BFAST: Clear AI credentials** removes it.
 
-Credentials go to VS Code's secret storage, never into `bfast.json`. If none is stored, BFAST
-falls back to the `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` environment variable.
+The key goes to VS Code's secret storage, never into `bfast.json`. If none is stored, BFAST falls back to the
+`ANTHROPIC_API_KEY` environment variable.
+
+:::note[No more OAuth token]
+Before 0.4.0 BFAST could store a token of `claude setup-token`. Anthropic does not let
+[other tools keep one](https://code.claude.com/docs/en/legal-and-compliance), so BFAST deletes it the first time
+0.4.0 starts. Sign in to the CLI instead.
+:::
+
+#### What happens to what you send
+
+The AI assistant sends tickets, and the source files it reads, to Anthropic. On a personal plan (Free, Pro, Max or
+Ultra) they can be used to train models if your privacy settings allow that, and are then kept for up to five years;
+otherwise for 30 days. With an API key, or on a Team or Enterprise plan, they are not used for training unless your
+organization agreed to it. [What Anthropic says](https://code.claude.com/docs/en/data-usage)
 
 ### Step 2 — Choose the provider and the default model
 
@@ -82,7 +94,7 @@ This example writes a new, empty story under the Quick Quiz epic **EP-5 Leaderbo
    the description.
 3. Check the **Agent**. Under the picker, the panel names the skill that will run — here
    *Write story*. Pick another role to change the voice; this example uses *Product Owner*.
-4. Leave **Model** on *Default*, or pick another model for this tab only.
+4. Leave **Model** and **Effort** on *Default*, or pick others for this tab only.
 5. Optionally type an instruction in the box — what to focus on, what to leave out.
 
    ![The AI assistant panel with the agent, the resolved skill, the model and an instruction](/img/screens/ai-panel.png)
@@ -166,6 +178,19 @@ whatever Claude Code currently points it at; a pinned id stays put.
 
 **Default — …** names the workspace setting. Leave the setting empty to use Claude Code's own
 default. A mistyped model name is reported as that run's error.
+
+## Effort
+
+Effort is how hard the model thinks before it answers. Higher levels are slower and cost more.
+
+| Level | Where | Applies to |
+|---|---|---|
+| Workspace default | **Settings → AI assistant → Effort** (`ai.effort`) | every run |
+| Per tab | The **Effort** picker on the AI panel or a generate tab | this tab's runs only; remembered across reloads, never written to disk |
+
+The levels are *Low*, *Medium*, *High*, *Extra high* and *Maximum*. The picker lists the ones the
+chosen model has. Claude Haiku 4.5 has none, and the picker says so. With nothing chosen in either
+place, Claude Code decides.
 
 ## Language
 

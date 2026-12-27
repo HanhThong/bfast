@@ -3,6 +3,7 @@
 // One file per webview concern, joined in `index.ts`. See the note there.
 
 import type { AgentDefinition } from '../../ai/agent';
+import type { EffortLevel } from '../../settings/models';
 
 /**
  * A ticket an AI run edited on disk while writing another. `adopted` says the
@@ -73,6 +74,8 @@ export type AiToHost =
 			 * the webview never hands the host a flag value it did not check.
 			 */
 			model?: string;
+			/** The effort this tab picked; absent means the workspace setting. Checked by `aiEffort`. */
+			effort?: string;
 	  }
 	| { type: 'aiCancel'; requestId: string };
 
@@ -141,4 +144,6 @@ export type HostToAi =
 			agents?: AgentDefinition[];
 			/** The workspace's `ai.model`, so the picker can name what "Default" means. */
 			model?: string;
+			/** And its `ai.effort`, for the effort picker's "Default". */
+			effort?: EffortLevel;
 	  };

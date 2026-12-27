@@ -137,6 +137,7 @@ class ScriptedPrompts implements GeneratePrompts {
 			continueSession?: boolean;
 			/** The tab's model pick, as the form would send it — unsanitised. */
 			model?: string;
+			effort?: string;
 			/** Called before each progress task, so a test can cancel one. */
 			beforeProgress?: (step: GenerateStep, cancel: () => void) => void;
 		} = {}
@@ -160,6 +161,10 @@ class ScriptedPrompts implements GeneratePrompts {
 
 	async pickModel(): Promise<string | undefined> {
 		return this.script.model;
+	}
+
+	async pickEffort(): Promise<string | undefined> {
+		return this.script.effort;
 	}
 
 	async pickChildren(
@@ -452,7 +457,7 @@ suite('Generate children', () => {
 		assert.ok(write.prompt.includes('Shape a story.'));
 		assert.ok(write.prompt.includes('Sign in with email'));
 		assert.ok(write.prompt.includes('It belongs under the epic EP-1 — “Authentication”:'));
-		assert.strictEqual(write.ticket.id, '', 'the child has no id before it is created');
+		assert.strictEqual(write.ticket?.id, '', 'the child has no id before it is created');
 	});
 
 	test('creates only what the user kept', async () => {
@@ -1111,10 +1116,10 @@ suite('Generate children', () => {
 			answers: ['- Alpha\n- Beta\n- Gamma', '- Alpha\n- Beta one\n- Beta two', 'A.', 'B1.', 'B2.'],
 			metas: [{ sessionId: 's1' }]
 		});
-		const prompts = new ScriptedPrompts({ agent: ANALYST, followUps: ['split the second'], model: ' opus ' });
+		const prompts = new ScriptedPrompts({ agent: ANALYST, followUps: ['split the second'], model: ' opus ', effort: 'low' });
 
 		await generateChildren(
-			deps(ai, prompts, { aiSettings: () => ({ model: 'sonnet' }) }),
+			deps(ai, prompts, { aiSettings: () => ({ model: 'sonnet', effort: 'high' }) }),
 			epic.id,
 			'story'
 		);
@@ -1124,6 +1129,7 @@ suite('Generate children', () => {
 			ai.requests.map((request) => request.model),
 			['opus', 'opus', 'opus', 'opus', 'opus']
 		);
+		assert.ok(ai.requests.every((request) => request.effort === 'low'), 'and so does the effort');
 	});
 
 	test('with no pick the batch runs on the setting, and an unusable pick falls back to it', async () => {

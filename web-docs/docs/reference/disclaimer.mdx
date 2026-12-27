@@ -1,0 +1,57 @@
+---
+title: Disclaimer
+---
+
+# Disclaimer
+
+BFAST is free, open-source software under the
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). This page says in plain words what that
+means for you. It adds no terms: where the two differ, the license applies.
+
+## No warranty, no liability
+
+BFAST comes "as is", without warranty of any kind (section 7 of the license). To the extent the law allows,
+its author and contributors are not liable for damage that comes from using it or from not being able to
+use it (section 8). That includes lost data, lost work, downtime, security incidents and costs.
+
+## What you are responsible for
+
+- **What it runs.** BFAST runs commands on your machine from your settings, such as test commands, Docker
+  Compose files and git. Check the settings of a repository you did not write before you use them. Keep
+  backups and commit your work: deleting an environment, for example, deletes its data.
+- **What AI writes.** Tickets, designs, code and findings made by an AI can be wrong, incomplete or
+  insecure. Review them before you rely on them.
+- **What it costs and where data goes.** AI features send your content to the provider you set up, under
+  that provider's terms, and use your plan or credit.
+  [What Anthropic may do with it](../guides/ai-assistant.mdx#what-happens-to-what-you-send) depends on your plan.
+- **What you open to others.** The [MCP server](../guides/mcp-server.mdx) has no password. If you open it to
+  your network, you decide who can reach it.
+
+## Security reviews and audits
+
+:::danger[Experimental]
+Both are still being tested. Consider carefully before you use them.
+:::
+
+A [security audit](../guides/security-audit.mdx) writes and runs working attacks.
+
+- Audit only code and systems that you own, or that their owner has given you written permission to test.
+- Do not use a finding or an attack script against anyone else's system. In many countries that is a crime,
+  also when nothing is damaged.
+- A review or an audit with no findings does not mean that your app is safe. It is not a certificate, and it
+  does not replace a professional security assessment.
+
+## Misuse
+
+Do not use BFAST to harm others or to break the law. The author does not endorse such use and takes no
+responsibility for it. Whoever uses BFAST answers for what they do with it.
+
+## Other people's work
+
+Security reviews and audits use the [security-audit-skill](https://github.com/cloudflare/security-audit-skill)
+by Cloudflare, Inc., under its own MIT license. `THIRD_PARTY_NOTICES.txt` in the extension's folder lists
+what BFAST uses of others directly, with the licenses.
+
+BFAST is not affiliated with, sponsored by or endorsed by Cloudflare, Anthropic, SonarSource or any other company
+whose tools it works with. Cloudflare is a trademark of Cloudflare, Inc.; Claude and Claude Code are trademarks of
+Anthropic, PBC. Other names belong to their owners.
