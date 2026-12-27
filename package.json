@@ -1,7 +1,7 @@
 {
   "name": "bfast",
   "displayName": "BFAST",
-  "description": "BFAST Model",
+  "description": "Project and task management inside your repository: epics, user stories, acceptance criteria and test cases as files, with AI agents, Docker environments, test runs, code quality scans and an MCP server.",
   "publisher": "HanhThong",
   "icon": "media/icon.png",
   "license": "Apache-2.0",
@@ -13,12 +13,39 @@
   "bugs": {
     "url": "https://github.com/HanhThong/bfast/issues"
   },
-  "version": "0.4.0",
+  "version": "0.4.1",
   "engines": {
     "vscode": "^1.134.0"
   },
   "categories": [
+    "AI",
+    "Testing",
+    "Visualization",
     "Other"
+  ],
+  "keywords": [
+    "ai",
+    "ai agent",
+    "coding agent",
+    "claude code",
+    "mcp",
+    "project management",
+    "task management",
+    "agile",
+    "issue tracker",
+    "ticket",
+    "user story",
+    "acceptance criteria",
+    "spec-driven development",
+    "testing",
+    "test management",
+    "playwright",
+    "code coverage",
+    "docker",
+    "git worktree",
+    "ui design",
+    "code quality",
+    "security audit"
   ],
   "activationEvents": [
     "onStartupFinished"
